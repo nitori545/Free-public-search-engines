@@ -1,0 +1,8 @@
+{
+  "name": "SafeLens Research Workbench",
+  "description": "Modular multi-provider web search, privacy-hardened URL-to-Markdown extraction, prompt-injection sanitization, and local research archiving.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
