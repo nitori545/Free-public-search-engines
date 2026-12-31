@@ -1,6 +1,10 @@
 import {
+  ALLOWED_AUDIO_MIMES,
+  ALLOWED_IMAGE_MIMES,
   DEFAULT_MEDIA_PROVIDERS,
+  MIME_BY_MEDIA_FORMAT,
   classifyLicense,
+  extFromMime,
   isLikelyAiGenerated,
   licenseMatchesFilter,
 } from '../src/shared/media.ts';
@@ -14,22 +18,14 @@ import type {
   MediaSearchPayload,
   MediaSearchRequestInput,
 } from '../src/shared/types.ts';
+import { cleanTrackingUrl, isSafeHttpUrl } from '../src/shared/url.ts';
 import { decodeHtmlEntities } from './htmlToMarkdown.ts';
 import { NetworkError, fetchJsonWithRetry } from './net.ts';
 
 const TIMEOUT_MS = 10000;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
-const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const ALLOWED_AUDIO_MIMES = new Set([
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/ogg',
-  'application/ogg',
-  'audio/flac',
-  'audio/x-flac',
-  'audio/wav',
-  'audio/x-wav',
-]);
+const ALLOWED_IMAGE_MIME_SET = new Set<string>(ALLOWED_IMAGE_MIMES);
+const ALLOWED_AUDIO_MIME_SET = new Set<string>(ALLOWED_AUDIO_MIMES);
 
 const resolveCache = new Map<string, { at: number; value: MediaResolveResult }>();
 const RESOLVE_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -49,29 +45,8 @@ function cleanFileTitle(raw: string): string {
 }
 
 function stripTrackingQuery(urlStr: string): string {
-  try {
-    const parsed = new URL(urlStr);
-    parsed.searchParams.delete('utm_source');
-    parsed.searchParams.delete('utm_campaign');
-    parsed.searchParams.delete('utm_content');
-    parsed.searchParams.delete('utm_medium');
-    return parsed.href;
-  } catch {
-    return urlStr;
-  }
-}
-
-function extFromMime(mime: string, fallback: string): string {
-  const m = mime.toLowerCase();
-  if (m.includes('jpeg')) return 'jpg';
-  if (m.includes('png')) return 'png';
-  if (m.includes('webp')) return 'webp';
-  if (m.includes('gif')) return 'gif';
-  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
-  if (m.includes('flac')) return 'flac';
-  if (m.includes('ogg')) return 'ogg';
-  if (m.includes('wav')) return 'wav';
-  return fallback;
+  const result = cleanTrackingUrl(urlStr);
+  return result.valid ? result.cleaned : urlStr;
 }
 
 function asString(v: unknown): string {
@@ -141,11 +116,11 @@ async function searchWikimedia(
     if (!info) continue;
 
     const mime = asString(info.mime).toLowerCase();
-    if (kind === 'image' && !ALLOWED_IMAGE_MIMES.has(mime)) continue;
-    if (kind === 'music' && !ALLOWED_AUDIO_MIMES.has(mime)) continue;
+    if (kind === 'image' && !ALLOWED_IMAGE_MIME_SET.has(mime)) continue;
+    if (kind === 'music' && !ALLOWED_AUDIO_MIME_SET.has(mime)) continue;
 
     const rawUrl = asString(info.url);
-    if (!rawUrl || !rawUrl.startsWith('http')) continue;
+    if (!isSafeHttpUrl(rawUrl)) continue;
     const downloadUrl = stripTrackingQuery(rawUrl);
     const thumbRaw = asString(info.thumburl);
     const previewUrl = thumbRaw ? stripTrackingQuery(thumbRaw) : downloadUrl;
@@ -336,7 +311,7 @@ async function searchOpenverse(
 
   for (const row of rows) {
     const rawUrl = asString(row.url);
-    if (!rawUrl || !rawUrl.startsWith('http')) continue;
+    if (!isSafeHttpUrl(rawUrl)) continue;
     const filetype = asString(row.filetype).toLowerCase();
     // Skip SVG or unsupported formats for safe binary stripping & display
     if (kind === 'image' && filetype === 'svg') continue;
@@ -411,7 +386,7 @@ async function searchCcMixter(query: string, limit: number): Promise<MediaItem[]
       files[0];
 
     const downloadUrl = asString(preferred?.download_url);
-    if (!downloadUrl || !downloadUrl.startsWith('http')) continue;
+    if (!isSafeHttpUrl(downloadUrl)) continue;
 
     const fileName = asString(preferred?.file_name).toLowerCase();
     const extMatch = fileName.match(/\.(mp3|flac|ogg|wav)$/);
@@ -445,8 +420,7 @@ async function searchCcMixter(query: string, limit: number): Promise<MediaItem[]
       licenseUrl,
       sourcePageUrl: asString(row.file_page_url) || 'https://ccmixter.org/',
       downloadUrl,
-      mimeType:
-        format === 'flac' ? 'audio/flac' : format === 'ogg' ? 'audio/ogg' : 'audio/mpeg',
+      mimeType: MIME_BY_MEDIA_FORMAT[format] || 'audio/mpeg',
       format,
       fileSizeBytes: asNumber(preferred?.file_rawsize),
       durationSec,
@@ -593,14 +567,7 @@ export async function resolveInternetArchiveAudio(identifier: string): Promise<M
     .split('/')
     .map((seg) => encodeURIComponent(seg))
     .join('/');
-  const mimeType =
-    chosen.format === 'mp3'
-      ? 'audio/mpeg'
-      : chosen.format === 'ogg'
-        ? 'audio/ogg'
-        : chosen.format === 'flac'
-          ? 'audio/flac'
-          : 'audio/wav';
+  const mimeType = MIME_BY_MEDIA_FORMAT[chosen.format] || 'audio/mpeg';
 
   const result: MediaResolveResult = {
     id: safeId,

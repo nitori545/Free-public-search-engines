@@ -1,8 +1,7 @@
 /**
- * Triggers a clean browser file download for text, Markdown, JSON, TSV, or NDJSON exports.
+ * Triggers a clean browser file download from any Blob instance.
  */
-export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
-  const blob = new Blob([content], { type: mimeType });
+export function downloadBlobFile(filename: string, blob: Blob, revokeDelayMs = 1500): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -11,7 +10,14 @@ export function downloadTextFile(filename: string, content: string, mimeType = '
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs);
+}
+
+/**
+ * Triggers a clean browser file download for text, Markdown, JSON, TSV, HTML, or NDJSON exports.
+ */
+export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
+  downloadBlobFile(filename, new Blob([content], { type: mimeType }));
 }
 
 /**

@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { MEDIA_PROVIDER_IDS } from './src/shared/media.ts';
+import {
+  ALLOWED_AUDIO_DOWNLOAD_MIMES,
+  ALLOWED_IMAGE_MIMES,
+  MEDIA_PROVIDER_IDS,
+  MIME_BY_MEDIA_FORMAT,
+} from './src/shared/media.ts';
 import { PROVIDER_IDS } from './src/shared/providers.ts';
 import type { MediaProviderId, ProviderId } from './src/shared/types.ts';
 import { listProviderStatuses } from './server/config.ts';
@@ -51,18 +56,8 @@ const mediaSearchRequestSchema = z.object({
   maxResults: z.number().int().min(1).max(20).optional(),
 });
 
-const ALLOWED_IMAGE_PREFIXES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const ALLOWED_AUDIO_PREFIXES = [
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/ogg',
-  'application/ogg',
-  'audio/flac',
-  'audio/x-flac',
-  'audio/wav',
-  'audio/x-wav',
-  'application/octet-stream',
-];
+const ALLOWED_IMAGE_PREFIXES = [...ALLOWED_IMAGE_MIMES];
+const ALLOWED_AUDIO_PREFIXES = [...ALLOWED_AUDIO_DOWNLOAD_MIMES];
 
 function safeHeaderFilename(raw: string, fallbackExt: string): string {
   const cleaned = raw
@@ -237,18 +232,10 @@ async function startServer() {
             : 'mp3';
       const filename = safeHeaderFilename(requestedName, fallbackExt);
 
-      const mimeByFormat: Record<string, string> = {
-        jpeg: 'image/jpeg',
-        png: 'image/png',
-        webp: 'image/webp',
-        gif: 'image/gif',
-        mp3: 'audio/mpeg',
-        flac: 'audio/flac',
-        ogg: 'audio/ogg',
-        wav: 'audio/wav',
-      };
       const finalMime =
-        strip.format !== 'unknown' ? mimeByFormat[strip.format] || fetched.contentType : fetched.contentType;
+        strip.format !== 'unknown'
+          ? MIME_BY_MEDIA_FORMAT[strip.format] || fetched.contentType
+          : fetched.contentType;
 
       res.setHeader('Content-Type', finalMime);
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

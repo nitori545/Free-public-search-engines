@@ -6,6 +6,54 @@ import type {
   MediaProviderMeta,
 } from './types.ts';
 
+export const ALLOWED_IMAGE_MIMES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+] as const;
+
+export const ALLOWED_AUDIO_MIMES = [
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'application/ogg',
+  'audio/flac',
+  'audio/x-flac',
+  'audio/wav',
+  'audio/x-wav',
+] as const;
+
+export const ALLOWED_AUDIO_DOWNLOAD_MIMES = [
+  ...ALLOWED_AUDIO_MIMES,
+  'application/octet-stream',
+] as const;
+
+export const MIME_BY_MEDIA_FORMAT: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp3: 'audio/mpeg',
+  flac: 'audio/flac',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
+};
+
+export function extFromMime(mime: string, fallback: string): string {
+  const m = mime.toLowerCase();
+  if (m.includes('jpeg')) return 'jpg';
+  if (m.includes('png')) return 'png';
+  if (m.includes('webp')) return 'webp';
+  if (m.includes('gif')) return 'gif';
+  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
+  if (m.includes('flac')) return 'flac';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('wav')) return 'wav';
+  return fallback;
+}
+
 export const MEDIA_PROVIDERS: readonly MediaProviderMeta[] = [
   {
     id: 'wikimedia',
@@ -98,6 +146,7 @@ export function isLikelyAiGenerated(item: Pick<MediaItem, 'title' | 'creator' | 
 
 /**
  * Normalizes a license string or URL into a license tier used for filtering.
+ * Uses word boundaries so terms like "license", "and", or "USA" never misclassify.
  */
 export function classifyLicense(
   label: string | undefined,
@@ -109,45 +158,37 @@ export function classifyLicense(
   if (
     text.includes('public domain') ||
     text.includes('publicdomain') ||
-    text.includes('pdm') ||
-    text.includes('cc0') ||
+    /\bpdm\b/.test(text) ||
+    /\bcc0\b/.test(text) ||
     text.includes('cc-zero') ||
     text.includes('/zero/') ||
     text.includes('no known copyright') ||
     text.includes('us government') ||
-    text.includes('nasa')
+    /\bnasa\b/.test(text)
   ) {
     return 'cc0-pd';
   }
 
-  if (text.includes('nc') || text.includes('noncommercial') || text.includes('non-commercial')) {
+  if (/\b(?:nc|by-nc|non-?commercial)\b/.test(text)) {
     return 'cc-nc-sa';
   }
 
-  if (text.includes('nd') || text.includes('noderiv') || text.includes('no-deriv')) {
+  if (/\b(?:nd|by-nd|no-?deriv(?:ative)?s?)\b/.test(text)) {
     return 'cc-nc-sa';
   }
 
-  if (
-    text.includes('sa') ||
-    text.includes('sharealike') ||
-    text.includes('share-alike') ||
-    text.includes('cc-by-sa') ||
-    text.includes('by-sa')
-  ) {
+  if (/\b(?:sa|by-sa|share-?alike)\b/.test(text)) {
     return 'cc-nc-sa';
   }
 
   if (
-    text.includes('cc-by') ||
-    text.includes('cc by') ||
-    text.includes('/licenses/by/') ||
-    text.includes('attribution')
+    /\b(?:cc[- ]by|by\/\d(?:\.\d)?|attribution)\b/.test(text) ||
+    text.includes('/licenses/by/')
   ) {
     return 'cc-by';
   }
 
-  if (text.includes('creativecommons') || text.includes('cc ')) {
+  if (text.includes('creativecommons') || /\bcc\s/.test(text)) {
     return 'cc-nc-sa';
   }
 

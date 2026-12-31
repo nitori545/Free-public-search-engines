@@ -52,6 +52,22 @@ export function isSafeHttpUrl(raw: string): boolean {
 }
 
 /**
+ * Returns a safe http(s) href for external anchor tags, or null if invalid/unsafe.
+ */
+export function safeExternalHref(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Returns a safe href for rendering in anchor tags (http, https, mailto only).
  */
 export function safeHref(raw: string): string {

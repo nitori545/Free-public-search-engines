@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Archive,
+  Download,
   FileText,
   Image as ImageIcon,
   Layers,
@@ -13,6 +14,8 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import standaloneHtml from '../assets/safelens-workbench.html?raw';
+import { downloadTextFile } from '../lib/exporters.ts';
 import type { AppView, ThemePreference } from '../shared/types.ts';
 
 interface LayoutProps {
@@ -24,6 +27,7 @@ interface LayoutProps {
   onCycleTheme: () => void;
   onQuickSave: () => void;
   canQuickSave: boolean;
+  onStandaloneDownloaded?: () => void;
   children: ReactNode;
 }
 
@@ -61,6 +65,7 @@ export function Layout({
   onCycleTheme,
   onQuickSave,
   canQuickSave,
+  onStandaloneDownloaded,
   children,
 }: LayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -159,6 +164,22 @@ export function Layout({
             </span>
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
               {themeLabel}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              downloadTextFile('safelens-workbench.html', standaloneHtml, 'text/html;charset=utf-8');
+              onStandaloneDownloaded?.();
+            }}
+            className="w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer min-h-[40px]"
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <Download className="h-4 w-4 shrink-0" />
+              <span>Standalone HTML</span>
+            </span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              .html
             </span>
           </button>
           <p className="px-3 pt-1 pb-0.5 text-[11px] text-slate-400 dark:text-slate-500">

@@ -1,23 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import {
-  Check,
-  Download,
-  ExternalLink,
-  Image as ImageIcon,
-  Loader2,
-  Music,
-  Pause,
-  Play,
-  Search,
-  Volume2,
-  X,
-} from 'lucide-react';
+import { Image as ImageIcon, Loader2, Music, Search } from 'lucide-react';
+import { downloadBlobFile } from '../lib/exporters.ts';
 import {
   DEFAULT_MEDIA_PROVIDERS,
   buildMediaDownloadUrl,
   buildMediaPreviewUrl,
   formatBytes,
-  formatDuration,
   getMediaProviderLabel,
   listMediaProvidersForKind,
   sanitizeDownloadFilename,
@@ -30,7 +18,10 @@ import type {
   MediaResolveResult,
   MediaSearchPayload,
 } from '../shared/types.ts';
-import { safeHref } from '../shared/url.ts';
+import { MediaAudioBar } from './media/MediaAudioBar.tsx';
+import { MediaImageCard, type CleanDownloadStatus } from './media/MediaImageCard.tsx';
+import { MediaLightbox } from './media/MediaLightbox.tsx';
+import { MediaTrackRow } from './media/MediaTrackRow.tsx';
 import type { ToastTone } from './Toast.tsx';
 
 interface MediaViewProps {
@@ -38,11 +29,6 @@ interface MediaViewProps {
   result: MediaSearchPayload | null;
   onResultChange: (payload: MediaSearchPayload | null) => void;
   onToast: (message: string, tone?: ToastTone) => void;
-}
-
-interface CleanDownloadStatus {
-  state: 'downloading' | 'done' | 'error';
-  message: string;
 }
 
 const SUGGESTIONS: Record<MediaKind, string[]> = {
@@ -58,15 +44,28 @@ const LICENSE_OPTIONS: Array<{ id: MediaLicenseFilter; label: string }> = [
 
 export function MediaView({ kind, result, onResultChange, onToast }: MediaViewProps) {
   const availableProviders = useMemo(() => listMediaProvidersForKind(kind), [kind]);
-  const [query, setQuery] = useState(result?.kind === kind ? result.query : '');
-  const [licenseFilter, setLicenseFilter] = useState<MediaLicenseFilter>(
-    result?.kind === kind ? result.licenseFilter : 'free-commercial'
-  );
-  const [selectedProviders, setSelectedProviders] = useState<MediaProviderId[]>(
-    DEFAULT_MEDIA_PROVIDERS[kind]
-  );
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  // Per-kind state maps so switching Images <-> Music preserves filters and searches never reset selections
+  const [queryMap, setQueryMap] = useState<Record<MediaKind, string>>({
+    image: result?.kind === 'image' ? result.query : '',
+    music: result?.kind === 'music' ? result.query : '',
+  });
+  const [licenseMap, setLicenseMap] = useState<Record<MediaKind, MediaLicenseFilter>>({
+    image: result?.kind === 'image' ? result.licenseFilter : 'free-commercial',
+    music: result?.kind === 'music' ? result.licenseFilter : 'free-commercial',
+  });
+  const [providersMap, setProvidersMap] = useState<Record<MediaKind, MediaProviderId[]>>({
+    image: [...DEFAULT_MEDIA_PROVIDERS.image],
+    music: [...DEFAULT_MEDIA_PROVIDERS.music],
+  });
+  const [loadingMap, setLoadingMap] = useState<Record<MediaKind, boolean>>({
+    image: false,
+    music: false,
+  });
+  const [errorMap, setErrorMap] = useState<Record<MediaKind, string | null>>({
+    image: null,
+    music: null,
+  });
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [downloadStatus, setDownloadStatus] = useState<Record<string, CleanDownloadStatus>>({});
   const [resolvedMap, setResolvedMap] = useState<Record<string, MediaResolveResult>>({});
@@ -84,24 +83,31 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
-  // Reset transient state when switching between Images and Music mode
+  const query = queryMap[kind];
+  const licenseFilter = licenseMap[kind];
+  const selectedProviders = providersMap[kind];
+  const loading = loadingMap[kind];
+  const error = errorMap[kind];
+
+  // Sync query/filter when an archived media result is opened externally
   useEffect(() => {
-    setSelectedProviders(DEFAULT_MEDIA_PROVIDERS[kind]);
-    setError(null);
-    setLightboxItem(null);
-    setBrokenImages({});
     if (result?.kind === kind) {
-      setQuery(result.query);
-      setLicenseFilter(result.licenseFilter);
-    } else {
-      setQuery('');
+      setQueryMap((prev) => (prev[kind] === result.query ? prev : { ...prev, [kind]: result.query }));
+      setLicenseMap((prev) =>
+        prev[kind] === result.licenseFilter ? prev : { ...prev, [kind]: result.licenseFilter }
+      );
     }
+  }, [kind, result?.kind, result?.query, result?.licenseFilter]);
+
+  // Clean up transient modals/audio when switching tabs
+  useEffect(() => {
+    setLightboxItem(null);
     if (kind !== 'music') {
       audioRef.current?.pause();
       setActiveTrack(null);
       setIsPlaying(false);
     }
-  }, [kind, result?.kind]);
+  }, [kind]);
 
   // Close lightbox on Escape
   useEffect(() => {
@@ -114,12 +120,13 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
   }, [lightboxItem]);
 
   const toggleProvider = (id: MediaProviderId) => {
-    setSelectedProviders((prev) => {
-      if (prev.includes(id)) {
-        if (prev.length === 1) return prev; // Keep at least one source active
-        return prev.filter((p) => p !== id);
+    setProvidersMap((prev) => {
+      const current = prev[kind];
+      if (current.includes(id)) {
+        if (current.length === 1) return prev;
+        return { ...prev, [kind]: current.filter((p) => p !== id) };
       }
-      return [...prev, id];
+      return { ...prev, [kind]: [...current, id] };
     });
   };
 
@@ -127,18 +134,19 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
     async (rawQuery: string, overrideLicense?: MediaLicenseFilter) => {
       const trimmed = rawQuery.trim();
       if (!trimmed) return;
-      setLoading(true);
-      setError(null);
-      setBrokenImages({});
+      const targetKind = kind;
+      setLoadingMap((prev) => ({ ...prev, [targetKind]: true }));
+      setErrorMap((prev) => ({ ...prev, [targetKind]: null }));
+      if (targetKind === 'image') setBrokenImages({});
       try {
         const res = await fetch('/api/media/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            kind,
+            kind: targetKind,
             query: trimmed,
-            providers: selectedProviders,
-            licenseFilter: overrideLicense || licenseFilter,
+            providers: providersMap[targetKind],
+            licenseFilter: overrideLicense || licenseMap[targetKind],
             maxResults: 12,
           }),
         });
@@ -149,12 +157,12 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
         onResultChange(data as MediaSearchPayload);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to run media search.';
-        setError(msg);
+        setErrorMap((prev) => ({ ...prev, [targetKind]: msg }));
       } finally {
-        setLoading(false);
+        setLoadingMap((prev) => ({ ...prev, [targetKind]: false }));
       }
     },
-    [kind, selectedProviders, licenseFilter, onResultChange]
+    [kind, providersMap, licenseMap, onResultChange]
   );
 
   const handleSubmit = (e: FormEvent) => {
@@ -163,13 +171,21 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
   };
 
   const resolveItemIfNeeded = useCallback(
-    async (item: MediaItem): Promise<{ url: string; format: string }> => {
+    async (item: MediaItem): Promise<{ url: string; format: string; durationSec?: number }> => {
       if (!item.needsResolve || !item.resolveId) {
-        return { url: item.downloadUrl, format: item.format || (kind === 'image' ? 'jpg' : 'mp3') };
+        return {
+          url: item.downloadUrl,
+          format: item.format || (kind === 'image' ? 'jpg' : 'mp3'),
+          durationSec: item.durationSec,
+        };
       }
       const existing = resolvedMap[item.id];
       if (existing) {
-        return { url: existing.downloadUrl, format: existing.format };
+        return {
+          url: existing.downloadUrl,
+          format: existing.format,
+          durationSec: existing.durationSec,
+        };
       }
       setResolvingId(item.id);
       try {
@@ -180,7 +196,11 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
         }
         const resolved = data as MediaResolveResult;
         setResolvedMap((prev) => ({ ...prev, [item.id]: resolved }));
-        return { url: resolved.downloadUrl, format: resolved.format };
+        return {
+          url: resolved.downloadUrl,
+          format: resolved.format,
+          durationSec: resolved.durationSec,
+        };
       } finally {
         setResolvingId(null);
       }
@@ -217,16 +237,8 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
           .map((s) => s.trim())
           .filter(Boolean);
         const blob = await res.blob();
-
         const filename = sanitizeDownloadFilename(item.title, target.format);
-        const objectUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+        downloadBlobFile(filename, blob);
 
         const summary = stripped
           ? `Stripped ${removedTags.slice(0, 3).join(', ')} (${formatBytes(removedBytes)})`
@@ -266,17 +278,20 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
         const target = await resolveItemIfNeeded(item);
         const streamUrl = buildMediaPreviewUrl(target.url, 'music');
         setCurrentTime(0);
-        setDuration(item.durationSec || resolvedMap[item.id]?.durationSec || 0);
+        setDuration(target.durationSec || item.durationSec || 0);
         setActiveTrack({ item, streamUrl });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Could not load audio preview.';
         onToast(msg, 'error');
       }
     },
-    [activeTrack, isPlaying, resolveItemIfNeeded, resolvedMap, onToast]
+    [activeTrack, isPlaying, resolveItemIfNeeded, onToast]
   );
 
-  // Auto-play newly selected track
+  const handleImageError = useCallback((id: string) => {
+    setBrokenImages((prev) => ({ ...prev, [id]: true }));
+  }, []);
+
   useEffect(() => {
     if (!activeTrack || !audioRef.current) return;
     const el = audioRef.current;
@@ -302,7 +317,7 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => setQueryMap((prev) => ({ ...prev, [kind]: e.target.value }))}
               placeholder={
                 kind === 'image'
                   ? 'Search public domain & CC photos, art, space imagery...'
@@ -340,7 +355,7 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
                 key={opt.id}
                 type="button"
                 onClick={() => {
-                  setLicenseFilter(opt.id);
+                  setLicenseMap((prev) => ({ ...prev, [kind]: opt.id }));
                   if (query.trim() && activeResult) {
                     void executeSearch(query, opt.id);
                   }
@@ -364,7 +379,7 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
                 <button
                   type="button"
                   onClick={() => {
-                    setQuery(term);
+                    setQueryMap((prev) => ({ ...prev, [kind]: term }));
                     void executeSearch(term);
                   }}
                   className="text-slate-700 dark:text-slate-300 hover:text-[var(--accent)] hover:underline whitespace-nowrap cursor-pointer"
@@ -522,403 +537,73 @@ export function MediaView({ kind, result, onResultChange, onToast }: MediaViewPr
       {/* IMAGE GALLERY */}
       {!loading && kind === 'image' && items.length > 0 && (
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {items.map((item) => {
-            const previewSrc = buildMediaPreviewUrl(item.previewUrl || item.downloadUrl, 'image');
-            const broken = brokenImages[item.id];
-            const dl = downloadStatus[item.id];
-            const href = safeHref(item.sourcePageUrl);
-
-            return (
-              <article
-                key={item.id}
-                className="flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxItem(item)}
-                  className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 text-left cursor-pointer group"
-                >
-                  {!broken ? (
-                    <img
-                      src={previewSrc}
-                      alt={item.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
-                      }
-                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-slate-500 dark:text-slate-400">
-                      <ImageIcon className="h-6 w-6" />
-                      <span className="text-xs line-clamp-2">{item.title}</span>
-                    </div>
-                  )}
-                </button>
-
-                <div className="flex-1 flex flex-col p-4 gap-2.5">
-                  <div className="min-w-0 space-y-1">
-                    <h3
-                      className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-1"
-                      title={item.title}
-                    >
-                      {item.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="truncate max-w-[140px]">{item.creator}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{getMediaProviderLabel(item.provider)}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      <span>{item.license}</span>
-                      {item.width && item.height && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {item.width}×{item.height}
-                          </span>
-                        </>
-                      )}
-                      {item.format && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.format.toUpperCase()}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {dl && (
-                    <p
-                      className={`text-xs tabular-nums ${
-                        dl.state === 'error'
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : dl.state === 'done'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {dl.message}
-                    </p>
-                  )}
-
-                  <div className="mt-auto pt-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={dl?.state === 'downloading'}
-                      onClick={() => void handleCleanDownload(item)}
-                      className="flex-1 inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-hover)] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      {dl?.state === 'downloading' ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : dl?.state === 'done' ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Download className="h-3.5 w-3.5" />
-                      )}
-                      {dl?.state === 'done' ? 'Downloaded clean' : 'Download clean'}
-                    </button>
-                    {href && (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open source page for ${item.title}`}
-                        title="Open source page"
-                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          {items.map((item) => (
+            <MediaImageCard
+              key={item.id}
+              item={item}
+              broken={Boolean(brokenImages[item.id])}
+              downloadStatus={downloadStatus[item.id]}
+              onImageError={handleImageError}
+              onOpenLightbox={setLightboxItem}
+              onDownload={(it) => void handleCleanDownload(it)}
+            />
+          ))}
         </section>
       )}
 
       {/* MUSIC TRACK LIST */}
       {!loading && kind === 'music' && items.length > 0 && (
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
-          {items.map((item) => {
-            const isCurrent = activeTrack?.item.id === item.id;
-            const resolved = resolvedMap[item.id];
-            const dl = downloadStatus[item.id];
-            const busyResolve = resolvingId === item.id;
-            const href = safeHref(item.sourcePageUrl);
-            const displayFormat = (resolved?.format || item.format || 'mp3').toUpperCase();
-            const displayDur = resolved?.durationSec || item.durationSec;
-            const displaySize = resolved?.fileSizeBytes || item.fileSizeBytes;
-
-            return (
-              <article
-                key={item.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
-              >
-                <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    disabled={busyResolve}
-                    onClick={() => void handleTogglePlay(item)}
-                    aria-label={
-                      isCurrent && isPlaying ? `Pause ${item.title}` : `Play ${item.title}`
-                    }
-                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
-                      isCurrent
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)]'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[var(--accent)] hover:text-[var(--accent)]'
-                    }`}
-                  >
-                    {busyResolve ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : isCurrent && isPlaying ? (
-                      <Pause className="h-4 w-4" />
-                    ) : (
-                      <Play className="h-4 w-4 ml-0.5" />
-                    )}
-                  </button>
-
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {item.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      <span className="truncate max-w-[160px]">{item.creator}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{getMediaProviderLabel(item.provider)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.license}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{displayFormat}</span>
-                      {displayDur && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatDuration(displayDur)}</span>
-                        </>
-                      )}
-                      {displaySize && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatBytes(displaySize)}</span>
-                        </>
-                      )}
-                    </div>
-                    {dl && (
-                      <p
-                        className={`text-xs tabular-nums ${
-                          dl.state === 'error'
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : dl.state === 'done'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {dl.message}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pl-13 sm:pl-0">
-                  <button
-                    type="button"
-                    disabled={dl?.state === 'downloading' || busyResolve}
-                    onClick={() => void handleCleanDownload(item)}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-hover)] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    {dl?.state === 'downloading' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : dl?.state === 'done' ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    {dl?.state === 'done' ? 'Downloaded clean' : 'Download clean'}
-                  </button>
-                  {href && (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open source page for ${item.title}`}
-                      title="Open source page"
-                      className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+          {items.map((item) => (
+            <MediaTrackRow
+              key={item.id}
+              item={item}
+              isCurrent={activeTrack?.item.id === item.id}
+              isPlaying={isPlaying}
+              busyResolve={resolvingId === item.id}
+              resolved={resolvedMap[item.id]}
+              downloadStatus={downloadStatus[item.id]}
+              onTogglePlay={(it) => void handleTogglePlay(it)}
+              onDownload={(it) => void handleCleanDownload(it)}
+            />
+          ))}
         </section>
       )}
 
-      {/* INLINE AUDIO PLAYER BAR (only when a track is loaded) */}
+      {/* INLINE AUDIO PLAYER BAR */}
       {kind === 'music' && activeTrack && (
-        <section
-          aria-label="Audio preview player"
-          className="sticky bottom-3 z-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center gap-3"
-        >
-          <audio
-            ref={audioRef}
-            src={activeTrack.streamUrl}
-            preload="metadata"
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onEnded={() => setIsPlaying(false)}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            onLoadedMetadata={(e) => {
-              if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-                setDuration(e.currentTarget.duration);
-              }
-            }}
-          />
-
-          <div className="flex items-center gap-3 min-w-0 sm:max-w-[260px]">
-            <button
-              type="button"
-              onClick={() => void handleTogglePlay(activeTrack.item)}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-hover)] cursor-pointer"
-            >
-              {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
-            </button>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {activeTrack.item.title}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {activeTrack.item.creator}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 flex items-center gap-2.5 min-w-0">
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0 w-9 text-right">
-              {formatDuration(currentTime)}
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={duration > 0 ? duration : 100}
-              step={0.5}
-              value={Math.min(currentTime, duration > 0 ? duration : 100)}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                if (audioRef.current) audioRef.current.currentTime = next;
-                setCurrentTime(next);
-              }}
-              aria-label="Seek audio position"
-              className="flex-1 accent-[var(--accent)] cursor-pointer h-1.5"
-            />
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0 w-9">
-              {formatDuration(duration)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Volume2 className="h-3.5 w-3.5 text-slate-400 hidden sm:block" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => void handleCleanDownload(activeTrack.item)}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Clean file
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioRef.current?.pause();
-                setActiveTrack(null);
-                setIsPlaying(false);
-              }}
-              aria-label="Close player"
-              className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </section>
+        <MediaAudioBar
+          audioRef={audioRef}
+          item={activeTrack.item}
+          streamUrl={activeTrack.streamUrl}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          onPlayStateChange={setIsPlaying}
+          onTimeUpdate={setCurrentTime}
+          onDurationChange={setDuration}
+          onTogglePlay={(it) => void handleTogglePlay(it)}
+          onSeek={(next) => {
+            if (audioRef.current) audioRef.current.currentTime = next;
+            setCurrentTime(next);
+          }}
+          onDownload={(it) => void handleCleanDownload(it)}
+          onClose={() => {
+            audioRef.current?.pause();
+            setActiveTrack(null);
+            setIsPlaying(false);
+          }}
+        />
       )}
 
       {/* IMAGE LIGHTBOX MODAL */}
       {lightboxItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={lightboxItem.title}
-          onClick={() => setLightboxItem(null)}
-        >
-          <div
-            className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {lightboxItem.title}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                  {lightboxItem.creator} · {lightboxItem.license}
-                  {lightboxItem.width && lightboxItem.height
-                    ? ` · ${lightboxItem.width}×${lightboxItem.height}`
-                    : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLightboxItem(null)}
-                aria-label="Close preview"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-auto bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-4">
-              <img
-                src={buildMediaPreviewUrl(lightboxItem.downloadUrl, 'image')}
-                alt={lightboxItem.title}
-                referrerPolicy="no-referrer"
-                className="max-h-[62vh] w-auto object-contain rounded-lg"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800">
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md line-clamp-2">
-                {lightboxItem.description ||
-                  `Source: ${getMediaProviderLabel(lightboxItem.provider)}. Metadata is stripped automatically on download.`}
-              </p>
-              <div className="flex items-center gap-2 shrink-0">
-                {safeHref(lightboxItem.sourcePageUrl) && (
-                  <a
-                    href={safeHref(lightboxItem.sourcePageUrl)!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-                  >
-                    Source
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-                <button
-                  type="button"
-                  disabled={downloadStatus[lightboxItem.id]?.state === 'downloading'}
-                  onClick={() => void handleCleanDownload(lightboxItem)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-hover)] disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download clean file
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <MediaLightbox
+          item={lightboxItem}
+          downloading={downloadStatus[lightboxItem.id]?.state === 'downloading'}
+          onDownload={(it) => void handleCleanDownload(it)}
+          onClose={() => setLightboxItem(null)}
+        />
       )}
     </div>
   );

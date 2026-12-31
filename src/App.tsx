@@ -277,6 +277,7 @@ export default function App() {
         onCycleTheme={cycleTheme}
         onQuickSave={handleQuickSave}
         canQuickSave={canQuickSave}
+        onStandaloneDownloaded={() => pushToast('Downloaded safelens-workbench.html', 'success')}
       >
         {activeView === 'search' && (
           <SearchView

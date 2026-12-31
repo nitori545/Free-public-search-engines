@@ -1,0 +1,2113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SafeLens Workbench (Standalone HTML)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        var key = 'safelens_html:theme';
+        var pref = 'auto';
+        try {
+          var raw = localStorage.getItem(key);
+          if (raw) pref = JSON.parse(raw);
+        } catch (e) {}
+        var dark =
+          pref === 'dark' ||
+          (pref !== 'light' &&
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.dataset.themePref =
+          pref === 'light' || pref === 'dark' || pref === 'auto' ? pref : 'auto';
+      })();
+    </script>
+    <style>
+      :root {
+        --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --canvas: #f8fafc;
+        --surface: #ffffff;
+        --surface-subtle: #f1f5f9;
+        --border: #e2e8f0;
+        --border-strong: #cbd5e1;
+        --text: #0f172a;
+        --text-secondary: #475569;
+        --text-muted: #64748b;
+        --accent: #0f766e;
+        --accent-hover: #115e59;
+        --accent-subtle: #f0fdfa;
+        --accent-text: #ffffff;
+        --ok: #15803d;
+        --warn-bg: #fffbeb;
+        --warn-border: #fde68a;
+        --warn-text: #92400e;
+        --err-bg: #fff1f2;
+        --err-border: #fecdd3;
+        --err-text: #9f1239;
+        --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      }
+
+      .dark {
+        --canvas: #0b1120;
+        --surface: #111827;
+        --surface-subtle: #1e293b;
+        --border: #1e293b;
+        --border-strong: #334155;
+        --text: #f8fafc;
+        --text-secondary: #cbd5e1;
+        --text-muted: #94a3b8;
+        --accent: #14b8a6;
+        --accent-hover: #2dd4bf;
+        --accent-subtle: rgba(20, 184, 166, 0.14);
+        --accent-text: #042f2e;
+        --ok: #4ade80;
+        --warn-bg: rgba(120, 53, 15, 0.28);
+        --warn-border: rgba(217, 119, 6, 0.45);
+        --warn-text: #fde68a;
+        --err-bg: rgba(136, 19, 55, 0.3);
+        --err-border: rgba(225, 29, 72, 0.45);
+        --err-text: #fecdd3;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+      }
+
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        font-family: var(--font-sans);
+        background: var(--canvas);
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+        min-height: 100vh;
+      }
+      .dark body { letter-spacing: 0.005em; }
+      button, input, textarea, select { font: inherit; color: inherit; }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mono { font-family: var(--font-mono); }
+      .tabular { font-variant-numeric: tabular-nums; }
+      .hidden { display: none !important; }
+
+      .app { display: flex; min-height: 100vh; }
+
+      /* Sidebar */
+      .sidebar {
+        width: 248px;
+        flex-shrink: 0;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        z-index: 40;
+      }
+      .sidebar-brand {
+        height: 56px;
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        font-weight: 700;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+      }
+      .nav {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .nav-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        min-height: 44px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-secondary);
+        text-align: left;
+        cursor: pointer;
+        transition: background 140ms ease, color 140ms ease;
+      }
+      .nav-btn:hover { background: var(--surface-subtle); color: var(--text); }
+      .nav-btn.active { background: var(--accent-subtle); color: var(--accent); }
+      .nav-btn .label { display: block; font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+      .nav-btn .desc { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .nav-btn.active .desc { color: var(--text-muted); }
+      .sidebar-foot {
+        padding: 12px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .foot-btn {
+        width: 100%;
+        min-height: 40px;
+        padding: 8px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-secondary);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .foot-btn:hover { background: var(--surface-subtle); color: var(--text); }
+      .foot-hint { font-size: 11px; color: var(--text-muted); padding: 4px 12px 2px; margin: 0; }
+
+      /* Backdrop & mobile */
+      .backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 23, 0.52);
+        z-index: 35;
+      }
+      .mobile-only { display: none; }
+
+      /* Main */
+      .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .topbar {
+        height: 56px;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 0 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+      .crumb-root { color: var(--text-muted); white-space: nowrap; }
+      .crumb-sep { color: var(--border-strong); }
+      .crumb-title { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .content {
+        width: 100%;
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      /* Surfaces & Controls */
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+      .card-list {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .list-row {
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+      }
+      .list-row:last-child { border-bottom: 0; }
+      .list-row:hover { background: var(--canvas); }
+
+      .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .stack { display: flex; flex-direction: column; gap: 14px; }
+      .stack-sm { display: flex; flex-direction: column; gap: 6px; }
+      .grow { flex: 1; min-width: 0; }
+
+      .input, .textarea {
+        width: 100%;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--canvas);
+        color: var(--text);
+        padding: 10px 12px;
+        font-size: 14px;
+        min-height: 42px;
+      }
+      .textarea { min-height: 180px; resize: vertical; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; }
+      .input:focus, .textarea:focus { border-color: var(--accent); outline: none; }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 36px;
+        padding: 7px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+      }
+      .btn:hover:not(:disabled) { background: var(--surface-subtle); }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+      .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+      .btn-lg { min-height: 42px; padding: 9px 18px; font-size: 13px; }
+      .btn-danger { color: var(--err-text); border-color: var(--err-border); }
+      .btn-danger:hover:not(:disabled) { background: var(--err-bg); }
+      .btn-icon { padding: 7px; min-width: 36px; }
+
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 8px;
+        background: var(--surface-subtle);
+      }
+      .seg button {
+        min-height: 32px;
+        padding: 5px 12px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .seg button:hover { color: var(--text); }
+      .seg button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+
+      .toggle {
+        min-height: 32px;
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .toggle.active {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+        color: var(--accent);
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+      .muted { color: var(--text-muted); font-size: 12px; margin: 0; }
+      .notice {
+        padding: 12px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--warn-border);
+        background: var(--warn-bg);
+        color: var(--warn-text);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .notice-err {
+        border-color: var(--err-border);
+        background: var(--err-bg);
+        color: var(--err-text);
+      }
+      .ok-text { color: var(--ok); }
+      .err-text { color: var(--err-text); }
+
+      .divider-top { padding-top: 12px; border-top: 1px solid var(--border); }
+
+      .empty {
+        text-align: center;
+        padding: 44px 24px;
+      }
+      .empty h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+      .empty p { margin: 0 auto; max-width: 460px; font-size: 14px; color: var(--text-secondary); line-height: 1.55; }
+
+      .result-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+      .result-snippet { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); line-height: 1.55; }
+
+      /* Gallery */
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .media-card {
+        display: flex;
+        flex-direction: column;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .thumb-btn {
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        padding: 0;
+        border: 0;
+        background: var(--surface-subtle);
+        overflow: hidden;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-muted);
+      }
+      .thumb-btn img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        transition: transform 180ms ease;
+      }
+      .thumb-btn:hover img { transform: scale(1.02); }
+      .media-body {
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+      }
+      .media-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .media-actions { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; }
+
+      /* Audio player bar */
+      .player-bar {
+        position: sticky;
+        bottom: 12px;
+        z-index: 25;
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        padding: 12px 16px;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      .player-info { min-width: 140px; max-width: 240px; }
+      .player-info strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .player-info span { display: block; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .player-scrub { flex: 1; min-width: 180px; display: flex; align-items: center; gap: 10px; }
+      .player-scrub input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+
+      /* Dropzone */
+      .dropzone {
+        border: 1.5px dashed var(--border-strong);
+        border-radius: 12px;
+        padding: 40px 24px;
+        text-align: center;
+        background: var(--canvas);
+        cursor: pointer;
+        transition: border-color 140ms ease, background 140ms ease;
+      }
+      .dropzone.drag { border-color: var(--accent); background: var(--accent-subtle); }
+      .dropzone h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+      .dropzone p { margin: 0; font-size: 13px; color: var(--text-muted); }
+
+      /* Split grid */
+      .split-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+      /* Modal */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgba(2, 6, 23, 0.72);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .modal {
+        width: 100%;
+        max-width: 900px;
+        max-height: 90vh;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .modal-head, .modal-foot {
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .modal-foot { border-bottom: 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+      .modal-media {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        background: var(--canvas);
+        padding: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .modal-media img { max-height: 62vh; max-width: 100%; object-fit: contain; border-radius: 8px; }
+
+      /* Toast */
+      .toasts {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 80;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 360px;
+      }
+      .toast {
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.45;
+        box-shadow: var(--shadow-sm);
+      }
+      .toast.ok { border-color: var(--ok); }
+      .toast.warn { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-text); }
+      .toast.err { border-color: var(--err-border); background: var(--err-bg); color: var(--err-text); }
+
+      @media (max-width: 980px) {
+        .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .split-2 { grid-template-columns: 1fr; }
+      }
+      @media (max-width: 780px) {
+        .sidebar {
+          position: fixed;
+          left: 0;
+          top: 0;
+          bottom: 0;
+          transform: translateX(-100%);
+          transition: transform 180ms ease;
+        }
+        .sidebar.open { transform: translateX(0); }
+        .backdrop.open { display: block; }
+        .mobile-only { display: inline-flex; }
+        .crumb-root, .crumb-sep { display: none; }
+        .topbar { padding: 0 16px; }
+        .content { padding: 16px; }
+        .gallery { grid-template-columns: 1fr; }
+        .list-row { flex-direction: column; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { transition-duration: 0.01ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="backdrop" id="backdrop"></div>
+      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+        <div class="sidebar-brand">
+          <span>SafeLens Workbench</span>
+          <button type="button" class="btn btn-icon mobile-only" id="closeNavBtn" aria-label="Close navigation">×</button>
+        </div>
+        <nav class="nav" id="nav"></nav>
+        <div class="sidebar-foot">
+          <button type="button" class="foot-btn" id="themeBtn">
+            <span>Theme</span>
+            <span id="themeLabel" class="muted">Auto</span>
+          </button>
+          <p class="foot-hint">Standalone HTML · Zero server · Ctrl+S saves locally.</p>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="topbar">
+          <div class="row" style="min-width:0;flex-wrap:nowrap;">
+            <button type="button" class="btn btn-icon mobile-only" id="openNavBtn" aria-label="Open navigation">☰</button>
+            <div class="crumb">
+              <span class="crumb-root">Workspace</span>
+              <span class="crumb-sep" aria-hidden="true">/</span>
+              <h1 class="crumb-title" id="viewTitle">Multi-Provider Search</h1>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="saveArchiveBtn" disabled>Save to Archive</button>
+        </header>
+
+        <main class="content" id="main"></main>
+      </div>
+    </div>
+
+    <div id="modalRoot"></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <script>
+      (() => {
+        'use strict';
+
+        // ------------------------------------------------------------------
+        // Safe DOM helpers (zero innerHTML with untrusted data)
+        // ------------------------------------------------------------------
+        function el(tag, props, children) {
+          const node = document.createElement(tag);
+          if (props) {
+            for (const [k, v] of Object.entries(props)) {
+              if (v === null || v === undefined || v === false) continue;
+              if (k === 'className') node.className = String(v);
+              else if (k === 'text') node.textContent = String(v);
+              else if (k === 'style' && typeof v === 'string') node.setAttribute('style', v);
+              else if (k.startsWith('on') && typeof v === 'function') {
+                node.addEventListener(k.slice(2).toLowerCase(), v);
+              } else if (k.startsWith('aria') && k.length > 4) {
+                const attr = 'aria-' + k.slice(4).toLowerCase();
+                if (v === true) node.setAttribute(attr, 'true');
+                else node.setAttribute(attr, String(v));
+              } else if (v === true) node.setAttribute(k, '');
+              else node.setAttribute(k, String(v));
+            }
+          }
+          if (children) {
+            const list = Array.isArray(children) ? children : [children];
+            for (const child of list) {
+              if (child === null || child === undefined || child === false) continue;
+              node.appendChild(
+                typeof child === 'string' || typeof child === 'number'
+                  ? document.createTextNode(String(child))
+                  : child
+              );
+            }
+          }
+          return node;
+        }
+
+        function safeHref(raw) {
+          if (!raw) return null;
+          try {
+            const u = new URL(String(raw));
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+            return u.href;
+          } catch {
+            return null;
+          }
+        }
+
+        const TRACKING_PARAMS = new Set([
+          'fbclid','gclid','gclsrc','dclid','gbraid','wbraid','msclkid','yclid','twclid','ttclid',
+          'li_fat_id','mc_cid','mc_eid','igshid','igsh','si','spm','ref_src','ref_url','_ga','_gl',
+          '_hsenc','_hsmi','hsenc','hsmi','hsctatracking','mkt_tok','vero_id','oly_anon_id','oly_enc_id'
+        ]);
+
+        function cleanUrl(raw) {
+          let candidate = String(raw || '').trim();
+          if (!candidate) return { cleaned: '', removed: [] };
+          if (!/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(candidate)) candidate = 'https://' + candidate;
+          const valid = safeHref(candidate);
+          if (!valid) return { cleaned: String(raw || ''), removed: [] };
+          const u = new URL(valid);
+          const removed = [];
+          for (const key of Array.from(u.searchParams.keys())) {
+            const low = key.toLowerCase();
+            if (low.startsWith('utm_') || TRACKING_PARAMS.has(low)) {
+              removed.push(key);
+              u.searchParams.delete(key);
+            }
+          }
+          return { cleaned: u.href, removed };
+        }
+
+        function stripTags(raw) {
+          if (!raw) return '';
+          return String(raw).replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        function formatBytes(b) {
+          if (!b || !Number.isFinite(b) || b <= 0) return '—';
+          if (b < 1024) return Math.round(b) + ' B';
+          if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+          return (b / 1048576).toFixed(2) + ' MB';
+        }
+
+        function formatDuration(s) {
+          if (!s || !Number.isFinite(s) || s <= 0) return '—';
+          const t = Math.round(s);
+          return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+        }
+
+        function safeSlug(title, ext) {
+          const stem = String(title || 'file')
+            .toLowerCase()
+            .replace(/^file:/, '')
+            .replace(/\.[a-z0-9]{2,5}$/, '')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 64) || 'media';
+          return ext ? stem + '.' + String(ext).replace(/[^a-z0-9]/gi, '').toLowerCase() : stem;
+        }
+
+        function downloadBlob(blob, filename) {
+          const url = URL.createObjectURL(blob);
+          const a = el('a', { href: url, download: filename });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        function toast(msg, tone) {
+          const box = document.getElementById('toasts');
+          const t = el('div', { className: 'toast' + (tone ? ' ' + tone : ''), text: msg });
+          box.appendChild(t);
+          setTimeout(() => t.remove(), 3600);
+        }
+
+        function storeGet(key, fallback) {
+          try {
+            const raw = localStorage.getItem('safelens_html:' + key);
+            return raw ? JSON.parse(raw) : fallback;
+          } catch { return fallback; }
+        }
+        function storeSet(key, val) {
+          try { localStorage.setItem('safelens_html:' + key, JSON.stringify(val)); } catch {}
+        }
+
+        // ------------------------------------------------------------------
+        // Text & prompt-injection sanitizer
+        // ------------------------------------------------------------------
+        const INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD\u034F\u180E]/g;
+        const INJECTION_RES = [
+          /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?/gi,
+          /disregard\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions?|prompts?|rules?)/gi,
+          /(?:^|\n)\s*(?:system|assistant|developer)\s*:\s*[^\n]+/gi,
+          /<\/?(?:system|assistant|tool_call|instructions?)>/gi,
+          /reveal\s+(?:your|the)\s+(?:system\s+prompt|api\s+key|secret)/gi,
+        ];
+
+        function sanitizeText(raw, mode) {
+          let text = String(raw || '');
+          if (mode === 'off') {
+            return { cleaned: text, blocked: false, invisible: 0, injections: 0, scripts: 0, comments: 0 };
+          }
+          const invMatches = text.match(INVISIBLE_RE) || [];
+          text = text.replace(INVISIBLE_RE, '');
+
+          const scriptRe = /<script\b[^>]*>[\s\S]*?<\/script>/gi;
+          const scriptMatches = text.match(scriptRe) || [];
+          text = text.replace(scriptRe, '');
+
+          const commentRe = /<!--[\s\S]*?-->/g;
+          const commentMatches = text.match(commentRe) || [];
+          text = text.replace(commentRe, '');
+
+          let injections = 0;
+          let blocked = false;
+          for (const re of INJECTION_RES) {
+            const m = text.match(re);
+            if (m && m.length) {
+              injections += m.length;
+              if (mode === 'block') {
+                blocked = true;
+              } else {
+                text = text.replace(re, '[redacted-instruction]');
+              }
+            }
+          }
+          return {
+            cleaned: blocked ? '' : text,
+            blocked,
+            invisible: invMatches.length,
+            injections,
+            scripts: scriptMatches.length,
+            comments: commentMatches.length,
+          };
+        }
+
+        // ------------------------------------------------------------------
+        // Pure client-side lossless binary metadata stripper (8 formats)
+        // ------------------------------------------------------------------
+        const PNG_SIG = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+        const PNG_KEEP = new Set(['IHDR','PLTE','IDAT','IEND','tRNS','gAMA','cHRM','sRGB','acTL','fcTL','fdAT']);
+        const WAV_KEEP = new Set(['fmt ','data','fact']);
+        const OGG_CRC = (() => {
+          const t = new Uint32Array(256);
+          for (let i = 0; i < 256; i++) {
+            let r = i << 24;
+            for (let j = 0; j < 8; j++) r = (r & 0x80000000) ? ((r << 1) ^ 0x04c11db7) >>> 0 : (r << 1) >>> 0;
+            t[i] = r >>> 0;
+          }
+          return t;
+        })();
+
+        function oggCrc32(u8) {
+          let crc = 0;
+          for (let i = 0; i < u8.length; i++) crc = (((crc << 8) >>> 0) ^ OGG_CRC[((crc >>> 24) ^ u8[i]) & 0xff]) >>> 0;
+          return crc >>> 0;
+        }
+        function ascii(u8, s, e) {
+          let out = '';
+          for (let i = s; i < e; i++) out += String.fromCharCode(u8[i]);
+          return out;
+        }
+        function readU16BE(u8, o) { return (u8[o] << 8) | u8[o + 1]; }
+        function readU32BE(u8, o) { return ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]) >>> 0; }
+        function readU32LE(u8, o) { return (u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16) | (u8[o + 3] << 24)) >>> 0; }
+        function writeU32LE(u8, o, v) { u8[o]=v&255; u8[o+1]=(v>>>8)&255; u8[o+2]=(v>>>16)&255; u8[o+3]=(v>>>24)&255; }
+        function concatU8(parts) {
+          let total = 0;
+          for (const p of parts) total += p.length;
+          const out = new Uint8Array(total);
+          let off = 0;
+          for (const p of parts) { out.set(p, off); off += p.length; }
+          return out;
+        }
+        function pushTag(arr, tag) { if (!arr.includes(tag)) arr.push(tag); }
+        function makeStripRes(orig, clean, format, tags) {
+          return {
+            bytes: clean,
+            format,
+            stripped: tags.length > 0 && clean.length <= orig.length,
+            originalBytes: orig.length,
+            cleanBytes: clean.length,
+            bytesRemoved: Math.max(0, orig.length - clean.length),
+            removedTags: tags,
+          };
+        }
+
+        function stripJpeg(u8) {
+          const out = [u8.subarray(0, 2)], removed = [];
+          let pos = 2;
+          while (pos < u8.length) {
+            if (u8[pos] !== 0xff) return makeStripRes(u8, u8, 'jpeg', []);
+            while (pos < u8.length && u8[pos] === 0xff) pos++;
+            if (pos >= u8.length) break;
+            const m = u8[pos++];
+            if (m === 0xda) { out.push(new Uint8Array([0xff, m]), u8.subarray(pos)); break; }
+            if (m === 0xd9) { out.push(new Uint8Array([0xff, m])); break; }
+            if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { out.push(new Uint8Array([0xff, m])); continue; }
+            if (pos + 2 > u8.length) return makeStripRes(u8, u8, 'jpeg', []);
+            const len = readU16BE(u8, pos);
+            if (len < 2 || pos + len > u8.length) return makeStripRes(u8, u8, 'jpeg', []);
+            if ((m >= 0xe1 && m <= 0xef) || m === 0xfe) {
+              pushTag(removed, m === 0xfe ? 'COM' : m === 0xe1 ? 'EXIF/XMP' : m === 0xe2 ? 'APP2/ICC' : m === 0xed ? 'IPTC' : 'APP' + (m - 0xe0));
+            } else {
+              out.push(new Uint8Array([0xff, m]), u8.subarray(pos, pos + len));
+            }
+            pos += len;
+          }
+          return makeStripRes(u8, concatU8(out), 'jpeg', removed);
+        }
+
+        function stripPng(u8) {
+          const out = [u8.subarray(0, 8)], removed = [];
+          let pos = 8;
+          while (pos + 12 <= u8.length) {
+            const len = readU32BE(u8, pos);
+            const type = ascii(u8, pos + 4, pos + 8);
+            const tot = 12 + len;
+            if (pos + tot > u8.length) return makeStripRes(u8, u8, 'png', []);
+            if (PNG_KEEP.has(type)) out.push(u8.subarray(pos, pos + tot));
+            else pushTag(removed, type);
+            pos += tot;
+            if (type === 'IEND') break;
+          }
+          return out.length < 3 ? makeStripRes(u8, u8, 'png', []) : makeStripRes(u8, concatU8(out), 'png', removed);
+        }
+
+        function stripWebp(u8) {
+          const chunks = [], removed = [];
+          let pos = 12;
+          while (pos + 8 <= u8.length) {
+            const cc = ascii(u8, pos, pos + 4);
+            const sz = readU32LE(u8, pos + 4);
+            const pad = sz + (sz % 2);
+            if (pos + 8 + sz > u8.length) return makeStripRes(u8, u8, 'webp', []);
+            const slice = u8.subarray(pos, Math.min(u8.length, pos + 8 + pad));
+            if (cc === 'EXIF' || cc === 'XMP ' || cc === 'ICCP') pushTag(removed, cc.trim());
+            else if (cc === 'VP8X' && sz >= 10) {
+              const copy = new Uint8Array(slice);
+              copy[8] &= ~(0x20 | 0x08 | 0x04);
+              chunks.push(copy);
+            } else chunks.push(slice);
+            pos += 8 + pad;
+          }
+          const payload = concatU8(chunks);
+          const hdr = new Uint8Array(12);
+          hdr.set([0x52,0x49,0x46,0x46], 0);
+          writeU32LE(hdr, 4, payload.length + 4);
+          hdr.set([0x57,0x45,0x42,0x50], 8);
+          return makeStripRes(u8, concatU8([hdr, payload]), 'webp', removed);
+        }
+
+        function skipGifSub(u8, start) {
+          let p = start;
+          while (p < u8.length) {
+            const s = u8[p++];
+            if (s === 0) return p;
+            p += s;
+            if (p > u8.length) return -1;
+          }
+          return -1;
+        }
+
+        function stripGif(u8) {
+          const gct = (u8[10] & 0x80) ? 3 * (1 << ((u8[10] & 7) + 1)) : 0;
+          let pos = 13 + gct;
+          if (pos > u8.length) return makeStripRes(u8, u8, 'gif', []);
+          const out = [u8.subarray(0, pos)], removed = [];
+          while (pos < u8.length) {
+            const b = u8[pos];
+            if (b === 0x3b) { out.push(u8.subarray(pos, pos + 1)); break; }
+            if (b === 0x2c) {
+              if (pos + 10 > u8.length) return makeStripRes(u8, u8, 'gif', []);
+              const lct = (u8[pos + 9] & 0x80) ? 3 * (1 << ((u8[pos + 9] & 7) + 1)) : 0;
+              const n = skipGifSub(u8, pos + 11 + lct);
+              if (n < 0) return makeStripRes(u8, u8, 'gif', []);
+              out.push(u8.subarray(pos, n)); pos = n; continue;
+            }
+            if (b === 0x21) {
+              if (pos + 2 > u8.length) return makeStripRes(u8, u8, 'gif', []);
+              const lbl = u8[pos + 1];
+              if (lbl === 0xfe) {
+                const n = skipGifSub(u8, pos + 2);
+                if (n < 0) return makeStripRes(u8, u8, 'gif', []);
+                pushTag(removed, 'COMMENT'); pos = n; continue;
+              }
+              if (lbl === 0xff) {
+                const bs = u8[pos + 2] || 0;
+                const appId = ascii(u8, pos + 3, Math.min(u8.length, pos + 3 + bs));
+                const n = skipGifSub(u8, pos + 3 + bs);
+                if (n < 0) return makeStripRes(u8, u8, 'gif', []);
+                if (appId === 'NETSCAPE2.0' || appId === 'ANIMEXTS1.0') out.push(u8.subarray(pos, n));
+                else pushTag(removed, appId.trim() || 'APP_EXT');
+                pos = n; continue;
+              }
+              const n = skipGifSub(u8, pos + 2);
+              if (n < 0) return makeStripRes(u8, u8, 'gif', []);
+              out.push(u8.subarray(pos, n)); pos = n; continue;
+            }
+            return makeStripRes(u8, u8, 'gif', []);
+          }
+          return makeStripRes(u8, concatU8(out), 'gif', removed);
+        }
+
+        function stripMp3(u8) {
+          const removed = [];
+          let start = 0, end = u8.length;
+          while (start + 10 <= end && ascii(u8, start, start + 3) === 'ID3') {
+            const ver = u8[start + 3];
+            const flags = u8[start + 5];
+            const sz = ((u8[start+6]&127)<<21)|((u8[start+7]&127)<<14)|((u8[start+8]&127)<<7)|(u8[start+9]&127);
+            const tot = 10 + sz + ((flags & 0x10) ? 10 : 0);
+            if (start + tot >= end) break;
+            start += tot;
+            pushTag(removed, 'ID3v2.' + ver);
+          }
+          if (start + 32 <= end && ascii(u8, start, start + 8) === 'APETAGEX') {
+            const sz = readU32LE(u8, start + 12), fl = readU32LE(u8, start + 20);
+            const tot = sz + ((fl & 0x80000000) ? 32 : 0);
+            if (sz >= 32 && start + tot < end) { start += tot; pushTag(removed, 'APEv2'); }
+          }
+          let again = true;
+          while (again && end - start > 128) {
+            again = false;
+            if (ascii(u8, end - 128, end - 125) === 'TAG') { end -= 128; pushTag(removed, 'ID3v1'); again = true; continue; }
+            if (ascii(u8, end - 32, end - 24) === 'APETAGEX') {
+              const sz = readU32LE(u8, end - 20), fl = readU32LE(u8, end - 12);
+              const tot = sz + ((fl & 0x80000000) ? 32 : 0);
+              if (sz >= 32 && end - tot > start) { end -= tot; pushTag(removed, 'APEv2'); again = true; continue; }
+            }
+            if (end - 15 >= start && ascii(u8, end - 9, end) === 'LYRICS200') {
+              const l = parseInt(ascii(u8, end - 15, end - 9), 10);
+              if (Number.isFinite(l) && l > 0 && end - l - 15 > start) { end -= l + 15; pushTag(removed, 'Lyrics3v2'); again = true; }
+            }
+          }
+          return end - start < 128 ? makeStripRes(u8, u8, 'mp3', []) : makeStripRes(u8, u8.subarray(start, end), 'mp3', removed);
+        }
+
+        function stripFlac(u8) {
+          const names = {1:'PADDING',2:'APPLICATION',4:'VORBIS_COMMENT',5:'CUESHEET',6:'PICTURE'};
+          const kept = [], removed = [];
+          let pos = 4, done = false;
+          while (pos + 4 <= u8.length) {
+            const h = u8[pos], last = (h & 0x80) !== 0, type = h & 0x7f;
+            const len = (u8[pos+1]<<16)|(u8[pos+2]<<8)|u8[pos+3];
+            if (pos + 4 + len > u8.length) return makeStripRes(u8, u8, 'flac', []);
+            if (type === 0 || type === 3) kept.push({ type, payload: u8.subarray(pos + 4, pos + 4 + len) });
+            else pushTag(removed, names[type] || 'META_' + type);
+            pos += 4 + len;
+            if (last) { done = true; break; }
+          }
+          if (!done || !kept.length || kept[0].type !== 0) return makeStripRes(u8, u8, 'flac', []);
+          const parts = [new Uint8Array([0x66,0x4c,0x61,0x43])];
+          kept.forEach((b, i) => {
+            const hdr = new Uint8Array(4);
+            hdr[0] = (i === kept.length - 1 ? 0x80 : 0) | b.type;
+            hdr[1] = (b.payload.length >>> 16) & 255;
+            hdr[2] = (b.payload.length >>> 8) & 255;
+            hdr[3] = b.payload.length & 255;
+            parts.push(hdr, b.payload);
+          });
+          parts.push(u8.subarray(pos));
+          return makeStripRes(u8, concatU8(parts), 'flac', removed);
+        }
+
+        function stripOgg(u8) {
+          if (u8.length < 64) return makeStripRes(u8, u8, 'ogg', []);
+          const s0 = u8[26];
+          let d0 = 0; for (let i = 0; i < s0; i++) d0 += u8[27 + i];
+          const p1 = 27 + s0 + d0;
+          if (p1 + 27 > u8.length || ascii(u8, p1, p1 + 4) !== 'OggS') return makeStripRes(u8, u8, 'ogg', []);
+          const s1 = u8[p1 + 26], segStart = p1 + 27;
+          let cur = segStart + s1, pkLen = 0;
+          const packets = [];
+          for (let i = 0; i < s1; i++) {
+            const l = u8[segStart + i];
+            pkLen += l;
+            if (l < 255) {
+              if (cur + pkLen > u8.length) return makeStripRes(u8, u8, 'ogg', []);
+              packets.push(u8.subarray(cur, cur + pkLen)); cur += pkLen; pkLen = 0;
+            }
+          }
+          if (pkLen !== 0 || !packets.length) return makeStripRes(u8, u8, 'ogg', []);
+          const fp = packets[0];
+          let prefix = null, tag = '';
+          if (fp.length >= 16 && fp[0] === 3 && ascii(fp, 1, 7) === 'vorbis') { prefix = fp.subarray(0, 7); tag = 'VORBIS_COMMENT'; }
+          else if (fp.length >= 16 && ascii(fp, 0, 8) === 'OpusTags') { prefix = fp.subarray(0, 8); tag = 'OpusTags'; }
+          if (!prefix) return makeStripRes(u8, u8, 'ogg', []);
+          const cleanP = new Uint8Array(prefix.length + (tag === 'VORBIS_COMMENT' ? 9 : 8));
+          cleanP.set(prefix, 0);
+          if (tag === 'VORBIS_COMMENT') cleanP[cleanP.length - 1] = 1;
+          if (cleanP.length >= fp.length) return makeStripRes(u8, u8, 'ogg', []);
+          const newPackets = [cleanP, ...packets.slice(1)];
+          const segs = [];
+          for (const p of newPackets) {
+            let r = p.length; while (r >= 255) { segs.push(255); r -= 255; } segs.push(r);
+          }
+          if (segs.length > 255) return makeStripRes(u8, u8, 'ogg', []);
+          const hdr = new Uint8Array(u8.subarray(p1, p1 + 27));
+          writeU32LE(hdr, 22, 0); hdr[26] = segs.length;
+          const page1 = concatU8([hdr, new Uint8Array(segs), ...newPackets]);
+          writeU32LE(page1, 22, oggCrc32(page1));
+          return makeStripRes(u8, concatU8([u8.subarray(0, p1), page1, u8.subarray(cur)]), 'ogg', [tag]);
+        }
+
+        function stripWav(u8) {
+          const chunks = [], removed = [];
+          let pos = 12;
+          while (pos + 8 <= u8.length) {
+            const cc = ascii(u8, pos, pos + 4), sz = readU32LE(u8, pos + 4), pad = sz + (sz % 2);
+            if (pos + 8 + sz > u8.length) return makeStripRes(u8, u8, 'wav', []);
+            if (WAV_KEEP.has(cc)) chunks.push(u8.subarray(pos, Math.min(u8.length, pos + 8 + pad)));
+            else pushTag(removed, cc.trim() || 'META');
+            pos += 8 + pad;
+          }
+          if (chunks.length < 2) return makeStripRes(u8, u8, 'wav', []);
+          const payload = concatU8(chunks);
+          const hdr = new Uint8Array(12);
+          hdr.set([0x52,0x49,0x46,0x46], 0); writeU32LE(hdr, 4, payload.length + 4); hdr.set([0x57,0x41,0x56,0x45], 8);
+          return makeStripRes(u8, concatU8([hdr, payload]), 'wav', removed);
+        }
+
+        function stripMetadata(u8, mime, name) {
+          if (u8.length >= 3 && u8[0]===0xff && u8[1]===0xd8 && u8[2]===0xff) return stripJpeg(u8);
+          if (u8.length >= 8 && PNG_SIG.every((b, i) => u8[i] === b)) return stripPng(u8);
+          if (u8.length >= 12 && ascii(u8,0,4)==='RIFF' && ascii(u8,8,12)==='WEBP') return stripWebp(u8);
+          if (u8.length >= 6 && (ascii(u8,0,6)==='GIF87a' || ascii(u8,0,6)==='GIF89a')) return stripGif(u8);
+          if (u8.length >= 4 && ascii(u8,0,4)==='fLaC') return stripFlac(u8);
+          if (u8.length >= 4 && ascii(u8,0,4)==='OggS') return stripOgg(u8);
+          if (u8.length >= 12 && ascii(u8,0,4)==='RIFF' && ascii(u8,8,12)==='WAVE') return stripWav(u8);
+          const hint = ((mime || '') + ' ' + (name || '')).toLowerCase();
+          if (hint.includes('mp3') || hint.includes('mpeg') || (u8.length>=3 && ascii(u8,0,3)==='ID3') || (u8.length>=2 && u8[0]===0xff && (u8[1]&0xe0)===0xe0)) {
+            return stripMp3(u8);
+          }
+          return makeStripRes(u8, u8, 'unknown', []);
+        }
+
+        const FORMAT_MIME = {
+          jpeg:'image/jpeg', png:'image/png', webp:'image/webp', gif:'image/gif',
+          mp3:'audio/mpeg', flac:'audio/flac', ogg:'audio/ogg', wav:'audio/wav'
+        };
+
+        // ------------------------------------------------------------------
+        // Non-AI & License helpers
+        // ------------------------------------------------------------------
+        const AI_RES = [
+          /\bai[-_\s]?(?:generated|art|artwork|image|photo|illustration|music|audio|track|song|voice|render|created|made|composed)\b/i,
+          /\b(?:midjourney|stable\s*diffusion|dall[-_\s]?e\d?|sdxl|suno(?:\s+ai)?|udio(?:\s+ai)?|adobe\s+firefly|leonardo\.?ai|ideogram|runwayml|flux\.1|dreamstudio|craiyon|nightcafe|musicgen|audiocraft|boomy|soundraw|mubert)\b/i,
+          /\b(?:text[-_\s]to[-_\s](?:image|audio|music)|generative\s+ai|synthetic\s+(?:media|image|audio|music))\b/i,
+        ];
+        function isAiGenerated(item) {
+          const s = [item.title, item.creator, item.description || '', (item.tags || []).join(' ')].join(' ').slice(0, 3000);
+          return AI_RES.some((r) => r.test(s));
+        }
+        function classifyLicense(label, url) {
+          const t = ((label || '') + ' ' + (url || '')).toLowerCase();
+          if (!t.trim()) return 'unknown';
+          if (/public\s*domain|publicdomain|\bpdm\b|\bcc0\b|cc-zero|\/zero\/|no known copyright|\bnasa\b|us government/.test(t)) return 'cc0-pd';
+          if (/\b(?:nc|by-nc|non-?commercial|nd|by-nd|no-?deriv(?:ative)?s?|sa|by-sa|share-?alike)\b/.test(t)) return 'cc-nc-sa';
+          if (/\b(?:cc[- ]by|by\/\d(?:\.\d)?|attribution)\b|\/licenses\/by\//.test(t)) return 'cc-by';
+          if (/creativecommons|\bcc\s/.test(t)) return 'cc-nc-sa';
+          return 'unknown';
+        }
+        function matchLicense(tier, filter) {
+          if (tier === 'unknown') return false;
+          if (filter === 'cc0-pd') return tier === 'cc0-pd';
+          if (filter === 'free-commercial') return tier === 'cc0-pd' || tier === 'cc-by';
+          return true;
+        }
+
+        // ------------------------------------------------------------------
+        // Free CORS-enabled Web Search Providers (12 zero-key providers!)
+        // ------------------------------------------------------------------
+        const WEB_PROVIDERS = [
+          { id: 'mwmbl', label: 'Mwmbl', async run(q, n) {
+            const j = await (await fetch('https://api.mwmbl.org/api/v1/search/?s=' + encodeURIComponent(q))).json();
+            return (Array.isArray(j) ? j : []).slice(0, n).map((x) => ({ title: x.title || x.url, url: x.url, snippet: x.extract || '', provider: 'mwmbl' })).filter((x) => safeHref(x.url));
+          }},
+          { id: 'duckduckgo', label: 'DuckDuckGo', async run(q, n) {
+            const j = await (await fetch('https://api.duckduckgo.com/?q=' + encodeURIComponent(q) + '&format=json&no_html=1')).json();
+            const out = [];
+            if (j.AbstractURL && j.AbstractText) out.push({ title: j.Heading || q, url: j.AbstractURL, snippet: j.AbstractText, provider: 'duckduckgo' });
+            for (const t of (j.RelatedTopics || [])) {
+              if (t.FirstURL && t.Text) out.push({ title: t.Text.split(' - ')[0].slice(0, 80), url: t.FirstURL, snippet: t.Text, provider: 'duckduckgo' });
+              if (Array.isArray(t.Topics)) for (const s of t.Topics) if (s.FirstURL && s.Text) out.push({ title: s.Text.split(' - ')[0].slice(0, 80), url: s.FirstURL, snippet: s.Text, provider: 'duckduckgo' });
+            }
+            return out.slice(0, n).filter((x) => safeHref(x.url));
+          }},
+          { id: 'wikipedia', label: 'Wikipedia', async run(q, n) {
+            const j = await (await fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&srlimit=' + n + '&format=json&origin=*')).json();
+            return (j.query?.search || []).map((x) => ({ title: x.title, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), snippet: stripTags(x.snippet), provider: 'wikipedia' }));
+          }},
+          { id: 'wikidata', label: 'Wikidata', async run(q, n) {
+            const j = await (await fetch('https://www.wikidata.org/w/api.php?action=wbsearchentities&search=' + encodeURIComponent(q) + '&language=en&limit=' + n + '&format=json&origin=*')).json();
+            return (j.search || []).map((x) => ({ title: x.label || x.id, url: x.concepturi || ('https://www.wikidata.org/wiki/' + x.id), snippet: x.description || '', provider: 'wikidata' }));
+          }},
+          { id: 'hn-algolia', label: 'Hacker News', async run(q, n) {
+            const j = await (await fetch('https://hn.algolia.com/api/v1/search?query=' + encodeURIComponent(q) + '&hitsPerPage=' + n)).json();
+            return (j.hits || []).map((x) => ({ title: x.title || x.story_title || 'HN item', url: x.url || ('https://news.ycombinator.com/item?id=' + x.objectID), snippet: (x.points || 0) + ' points · ' + (x.num_comments || 0) + ' comments', provider: 'hn-algolia' })).filter((x) => safeHref(x.url));
+          }},
+          { id: 'stackexchange', label: 'Stack Overflow', async run(q, n) {
+            const j = await (await fetch('https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=' + encodeURIComponent(q) + '&site=stackoverflow&pagesize=' + n)).json();
+            return (j.items || []).map((x) => ({ title: stripTags(x.title), url: x.link, snippet: (x.score || 0) + ' score · ' + (x.answer_count || 0) + ' answers', provider: 'stackexchange' }));
+          }},
+          { id: 'github', label: 'GitHub', async run(q, n) {
+            const j = await (await fetch('https://api.github.com/search/repositories?q=' + encodeURIComponent(q) + '&per_page=' + n)).json();
+            return (j.items || []).map((x) => ({ title: x.full_name, url: x.html_url, snippet: (x.description || '') + (x.stargazers_count ? ' · ' + x.stargazers_count + ' stars' : ''), provider: 'github' }));
+          }},
+          { id: 'npm', label: 'npm', async run(q, n) {
+            const j = await (await fetch('https://registry.npmjs.org/-/v1/search?text=' + encodeURIComponent(q) + '&size=' + n)).json();
+            return (j.objects || []).map((o) => o.package).filter(Boolean).map((p) => ({ title: p.name + '@' + p.version, url: p.links?.npm || ('https://www.npmjs.com/package/' + p.name), snippet: p.description || '', provider: 'npm' }));
+          }},
+          { id: 'openalex', label: 'OpenAlex', async run(q, n) {
+            const j = await (await fetch('https://api.openalex.org/works?search=' + encodeURIComponent(q) + '&per-page=' + n)).json();
+            return (j.results || []).map((x) => {
+              let abs = '';
+              if (x.abstract_inverted_index) {
+                const words = [];
+                for (const [w, idxs] of Object.entries(x.abstract_inverted_index)) for (const i of idxs) words[i] = w;
+                abs = words.filter(Boolean).join(' ').slice(0, 260);
+              }
+              return { title: x.title || 'Untitled work', url: x.doi || x.id, snippet: abs || ('Cited by ' + (x.cited_by_count || 0)), provider: 'openalex' };
+            }).filter((x) => safeHref(x.url));
+          }},
+          { id: 'crossref', label: 'Crossref', async run(q, n) {
+            const j = await (await fetch('https://api.crossref.org/works?query=' + encodeURIComponent(q) + '&rows=' + n)).json();
+            return (j.message?.items || []).map((x) => ({ title: (x.title && x.title[0]) || x.DOI, url: x.URL || ('https://doi.org/' + x.DOI), snippet: (x['container-title']?.[0] || '') + (x.issued?.['date-parts']?.[0]?.[0] ? ' · ' + x.issued['date-parts'][0][0] : ''), provider: 'crossref' })).filter((x) => safeHref(x.url));
+          }},
+          { id: 'openlibrary', label: 'Open Library', async run(q, n) {
+            const j = await (await fetch('https://openlibrary.org/search.json?q=' + encodeURIComponent(q) + '&limit=' + n)).json();
+            return (j.docs || []).map((x) => ({ title: x.title, url: 'https://openlibrary.org' + x.key, snippet: ((x.author_name || []).slice(0,2).join(', ') || 'Unknown') + (x.first_publish_year ? ' · ' + x.first_publish_year : ''), provider: 'openlibrary' }));
+          }},
+          { id: 'internet-archive', label: 'Internet Archive', async run(q, n) {
+            const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) + '&fl[]=identifier&fl[]=title&fl[]=description&rows=' + n + '&output=json';
+            const j = await (await fetch(u)).json();
+            return (j.response?.docs || []).map((x) => ({ title: Array.isArray(x.title) ? x.title[0] : (x.title || x.identifier), url: 'https://archive.org/details/' + encodeURIComponent(x.identifier), snippet: stripTags(Array.isArray(x.description) ? x.description[0] : x.description).slice(0, 220), provider: 'internet-archive' }));
+          }},
+        ];
+
+        const WEB_PRESETS = {
+          general: ['mwmbl', 'duckduckgo', 'wikipedia', 'hn-algolia'],
+          developer: ['github', 'stackexchange', 'npm', 'hn-algolia'],
+          academic: ['openalex', 'crossref', 'wikipedia', 'openlibrary'],
+          reference: ['wikipedia', 'wikidata', 'openlibrary', 'internet-archive'],
+          all: WEB_PROVIDERS.map((p) => p.id),
+        };
+
+        function rrfMerge(lists, k = 60) {
+          const map = new Map();
+          for (const items of lists) {
+            items.forEach((item, rank) => {
+              const cleaned = cleanUrl(item.url);
+              const key = cleaned.cleaned.toLowerCase();
+              const add = 1 / (k + rank + 1);
+              const ex = map.get(key);
+              if (ex) {
+                ex.rrf += add;
+                if (!ex.providers.includes(item.provider)) ex.providers.push(item.provider);
+                if (!ex.snippet && item.snippet) ex.snippet = item.snippet;
+              } else {
+                map.set(key, { title: item.title, url: cleaned.cleaned, stripped: cleaned.removed.length, snippet: item.snippet || '', providers: [item.provider], rrf: add });
+              }
+            });
+          }
+          return Array.from(map.values()).sort((a, b) => b.rrf - a.rrf);
+        }
+
+        // ------------------------------------------------------------------
+        // Free CORS-enabled License-Free Non-AI Media Providers
+        // ------------------------------------------------------------------
+        async function searchMediaApi(kind, query, licenseFilter, selected) {
+          const out = [], errors = [];
+          const tasks = [];
+
+          if (selected.includes('wikimedia')) tasks.push((async () => {
+            const p = new URLSearchParams({
+              action:'query', generator:'search', gsrnamespace:'6',
+              gsrsearch: kind === 'music' ? query + ' ogg' : query,
+              gsrlimit:'16', prop:'imageinfo', iiprop:'url|size|mime|extmetadata',
+              format:'json', origin:'*'
+            });
+            if (kind === 'image') p.set('iiurlwidth', '640');
+            const j = await (await fetch('https://commons.wikimedia.org/w/api.php?' + p)).json();
+            if (j.error) throw new Error(j.error.code === 'cirrussearch-too-busy-error' ? 'Wikimedia search is temporarily busy.' : j.error.info);
+            for (const pg of Object.values(j.query?.pages || {})) {
+              const info = pg.imageinfo?.[0]; if (!info?.url) continue;
+              const mime = String(info.mime || '').toLowerCase();
+              if (kind === 'image' && !/^image\/(jpeg|png|webp|gif)$/.test(mime)) continue;
+              if (kind === 'music' && !/(audio\/(mpeg|ogg|flac|wav|x-flac|x-wav)|application\/ogg)/.test(mime)) continue;
+              const ext = info.extmetadata || {};
+              const lic = stripTags(ext.LicenseShortName?.value || ext.UsageTerms?.value);
+              const licUrl = stripTags(ext.LicenseUrl?.value);
+              out.push({
+                id:'wm-' + pg.pageid, kind, provider:'Wikimedia Commons',
+                title: String(pg.title || '').replace(/^File:/i,'').replace(/\.[a-z0-9]+$/i,'').replace(/_/g,' '),
+                creator: stripTags(ext.Artist?.value).slice(0,70) || 'Wikimedia contributor',
+                license: lic || 'Unknown', licenseTier: classifyLicense(lic, licUrl),
+                sourcePageUrl: info.descriptionurl || '', previewUrl: cleanUrl(info.thumburl || info.url).cleaned,
+                downloadUrl: cleanUrl(info.url).cleaned, format: mime.includes('png')?'png':mime.includes('webp')?'webp':mime.includes('gif')?'gif':mime.includes('mpeg')?'mp3':mime.includes('flac')?'flac':mime.includes('wav')?'wav':kind==='image'?'jpg':'ogg',
+                width: info.width, height: info.height, size: info.size, duration: info.duration,
+                description: stripTags(ext.ImageDescription?.value).slice(0, 260),
+              });
+            }
+          })().catch((e) => errors.push('Wikimedia Commons: ' + e.message)));
+
+          if (kind === 'image' && selected.includes('cleveland')) tasks.push((async () => {
+            const j = await (await fetch('https://openaccess-api.clevelandart.org/api/artworks/?q=' + encodeURIComponent(query) + '&has_image=1&cc0=1&limit=12')).json();
+            for (const row of (j.data || [])) {
+              const web = row.images?.web; if (!web?.url) continue;
+              out.push({
+                id:'cma-' + row.id, kind:'image', provider:'Cleveland Museum',
+                title: stripTags(row.title) || 'Untitled',
+                creator: (row.creators || []).map((c) => c.description).filter(Boolean).join(', ').slice(0,70) || 'Unknown artist',
+                license:'CC0 Public Domain', licenseTier:'cc0-pd',
+                sourcePageUrl: row.url || '', previewUrl: web.url, downloadUrl: web.url,
+                format:'jpg', width:Number(web.width)||undefined, height:Number(web.height)||undefined,
+                size:Number(web.filesize)||undefined, description: stripTags(row.tombstone).slice(0,260),
+              });
+            }
+          })().catch((e) => errors.push('Cleveland Museum: ' + e.message)));
+
+          if (kind === 'image' && selected.includes('nasa')) tasks.push((async () => {
+            const j = await (await fetch('https://images-api.nasa.gov/search?q=' + encodeURIComponent(query) + '&media_type=image&page_size=12')).json();
+            for (const entry of (j.collection?.items || [])) {
+              const m = entry.data?.[0], l = (entry.links || []).find((x) => x.render === 'image' && x.href);
+              if (!m || !l) continue;
+              out.push({
+                id:'nasa-' + m.nasa_id, kind:'image', provider:'NASA Library',
+                title: stripTags(m.title) || m.nasa_id,
+                creator: m.photographer || m.center || 'NASA',
+                license:'Public Domain (NASA)', licenseTier:'cc0-pd',
+                sourcePageUrl:'https://images.nasa.gov/details/' + encodeURIComponent(m.nasa_id),
+                previewUrl: l.href, downloadUrl: l.href, format:'jpg',
+                tags: m.keywords || [], description: stripTags(m.description).slice(0,260),
+              });
+            }
+          })().catch((e) => errors.push('NASA Library: ' + e.message)));
+
+          if (kind === 'music' && selected.includes('internet-archive')) tasks.push((async () => {
+            const lucene = '(' + query.replace(/[()]/g, ' ') + ') AND mediatype:audio AND (collection:audio_music OR collection:opensource_audio OR collection:jamendo OR collection:musopen) AND licenseurl:http*';
+            const p = new URLSearchParams({ q: lucene, 'sort[]':'downloads desc', rows:'12', output:'json' });
+            ['identifier','title','creator','licenseurl','subject'].forEach((f) => p.append('fl[]', f));
+            const j = await (await fetch('https://archive.org/advancedsearch.php?' + p)).json();
+            for (const d of (j.response?.docs || [])) {
+              if (!d.identifier) continue;
+              const tier = classifyLicense('', d.licenseurl);
+              out.push({
+                id:'ia-' + d.identifier, kind:'music', provider:'Internet Archive',
+                title: stripTags(Array.isArray(d.title) ? d.title[0] : d.title) || d.identifier,
+                creator: Array.isArray(d.creator) ? d.creator.join(', ') : (d.creator || 'Internet Archive'),
+                license: tier === 'cc0-pd' ? 'Public Domain / CC0' : d.licenseurl?.includes('/by/') ? 'CC BY' : 'Creative Commons',
+                licenseTier: tier,
+                sourcePageUrl:'https://archive.org/details/' + encodeURIComponent(d.identifier),
+                downloadUrl:'', needsResolve:true, resolveId:d.identifier, format:'mp3',
+                tags: Array.isArray(d.subject) ? d.subject : [],
+              });
+            }
+          })().catch((e) => errors.push('Internet Archive: ' + e.message)));
+
+          if (selected.includes('openverse')) tasks.push((async () => {
+            const lic = licenseFilter === 'cc0-pd' ? 'cc0,pdm' : licenseFilter === 'free-commercial' ? 'cc0,pdm,by' : 'cc0,pdm,by,by-sa,by-nc,by-nc-sa';
+            const base = kind === 'image' ? 'https://api.openverse.org/v1/images/' : 'https://api.openverse.org/v1/audio/';
+            const res = await fetch(base + '?q=' + encodeURIComponent(query) + '&license=' + lic + '&page_size=12');
+            if (res.status === 429) throw new Error('Anonymous rate limit reached — other sources returned normally.');
+            const j = await res.json();
+            for (const r of (j.results || [])) {
+              if (!r.url || (kind === 'image' && String(r.filetype).toLowerCase() === 'svg')) continue;
+              const code = String(r.license || '').toUpperCase();
+              const label = code === 'PDM' ? 'Public Domain Mark' : code === 'CC0' ? 'CC0 Public Domain' : 'CC ' + code;
+              out.push({
+                id:'ov-' + r.id, kind, provider:'Openverse',
+                title: stripTags(r.title) || 'Untitled',
+                creator: r.creator || r.source || 'Openverse contributor',
+                license: label, licenseTier: classifyLicense(label, r.license_url),
+                sourcePageUrl: r.foreign_landing_url || r.url,
+                previewUrl: kind === 'image' ? (r.thumbnail || r.url) : undefined,
+                downloadUrl: r.url, format: r.filetype || (kind === 'image' ? 'jpg' : 'mp3'),
+                width: r.width, height: r.height, duration: r.duration ? r.duration / 1000 : undefined,
+                size: r.filesize, tags: (r.tags || []).map((t) => t.name).filter(Boolean),
+              });
+            }
+          })().catch((e) => errors.push('Openverse: ' + e.message)));
+
+          await Promise.all(tasks);
+
+          let aiFiltered = 0, licFiltered = 0;
+          const seen = new Set(), items = [];
+          for (const it of out) {
+            const k = (it.resolveId || it.downloadUrl || it.id).toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            if (isAiGenerated(it)) { aiFiltered++; continue; }
+            if (!matchLicense(it.licenseTier, licenseFilter)) { licFiltered++; continue; }
+            items.push(it);
+          }
+          return { items, errors, aiFiltered, licFiltered };
+        }
+
+        async function resolveIaAudio(id) {
+          const j = await (await fetch('https://archive.org/metadata/' + encodeURIComponent(id))).json();
+          const cands = (j.files || []).filter((f) => /\.(mp3|ogg|flac|wav)$/i.test(f.name || '') && (Number(f.size || 0) <= 25 * 1048576));
+          cands.sort((a, b) => {
+            const score = (x) => (x.source === 'original' ? 10 : 0) + (/\.mp3$/i.test(x.name)?5:/\.ogg$/i.test(x.name)?3:1);
+            return score(b) - score(a);
+          });
+          const f = cands[0];
+          if (!f) throw new Error('No direct audio file under 25 MB found.');
+          const ext = f.name.toLowerCase().match(/\.(mp3|ogg|flac|wav)$/)?.[1] || 'mp3';
+          return {
+            downloadUrl: 'https://archive.org/download/' + encodeURIComponent(id) + '/' + f.name.split('/').map(encodeURIComponent).join('/'),
+            format: ext,
+            duration: Number(f.length) || undefined,
+            size: Number(f.size) || undefined,
+          };
+        }
+
+        // ------------------------------------------------------------------
+        // State
+        // ------------------------------------------------------------------
+        const NAV = [
+          { id:'search', label:'Search', desc:'12 free CORS APIs' },
+          { id:'images', label:'Images', desc:'License-free, non-AI' },
+          { id:'music', label:'Music', desc:'Free audio & stems' },
+          { id:'stripper', label:'Metadata', desc:'Strip local files' },
+          { id:'sanitizer', label:'Sanitizer', desc:'Text & URL hygiene' },
+          { id:'archive', label:'Archive', desc:'Local saves' },
+        ];
+        const TITLES = {
+          search:'Multi-Provider Search',
+          images:'License-Free Images (Non-AI)',
+          music:'License-Free Music (Non-AI)',
+          stripper:'Local File Metadata Stripper',
+          sanitizer:'Text & URL Sanitizer',
+          archive:'Saved Research Archive',
+        };
+
+        const state = {
+          view: 'search',
+          webQuery: '',
+          webSelected: WEB_PRESETS.general.slice(),
+          webLoading: false,
+          webResult: null,
+          mediaQuery: { image: '', music: '' },
+          mediaLic: { image: 'free-commercial', music: 'free-commercial' },
+          mediaSelected: {
+            image: ['wikimedia', 'cleveland', 'nasa', 'openverse'],
+            music: ['internet-archive', 'wikimedia', 'openverse'],
+          },
+          mediaLoading: { image: false, music: false },
+          mediaResult: { image: null, music: null },
+          dlStatus: {},
+          resolved: {},
+          track: null,
+          playing: false,
+          localStrip: null,
+          sanInput: '',
+          sanUrl: '',
+          sanMode: 'redact',
+          archive: storeGet('archive', []),
+          archiveFilter: 'all',
+        };
+
+        let audioEl = null;
+
+        function setView(v) {
+          state.view = v;
+          document.getElementById('sidebar').classList.remove('open');
+          document.getElementById('backdrop').classList.remove('open');
+          render();
+        }
+
+        function saveCurrent() {
+          const id = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          const savedAt = new Date().toISOString();
+          if (state.view === 'search' && state.webResult) {
+            state.archive.unshift({ id, kind:'search', title: state.webResult.query, subtitle: state.webResult.merged.length + ' results · ' + state.webResult.providers.join(', '), savedAt, data: state.webResult });
+          } else if ((state.view === 'images' || state.view === 'music') && state.mediaResult[state.view === 'images' ? 'image' : 'music']) {
+            const k = state.view === 'images' ? 'image' : 'music';
+            const m = state.mediaResult[k];
+            state.archive.unshift({ id, kind:'media', title: (k === 'image' ? 'Images: ' : 'Music: ') + m.query, subtitle: m.items.length + ' items', savedAt, data: { kind: k, ...m } });
+          } else if (state.view === 'sanitizer' && state.sanInput.trim()) {
+            const rep = sanitizeText(state.sanInput, state.sanMode);
+            state.archive.unshift({ id, kind:'sanitize', title: state.sanInput.trim().split('\n')[0].slice(0, 60), subtitle: rep.injections + ' injections · ' + rep.invisible + ' invisible', savedAt, data: { input: state.sanInput, mode: state.sanMode } });
+          } else {
+            toast('Nothing to save in this tab yet.', 'warn');
+            return;
+          }
+          storeSet('archive', state.archive);
+          toast('Saved to local Archive.', 'ok');
+          renderChrome();
+        }
+
+        function canSave() {
+          if (state.view === 'search') return Boolean(state.webResult);
+          if (state.view === 'images') return Boolean(state.mediaResult.image);
+          if (state.view === 'music') return Boolean(state.mediaResult.music);
+          if (state.view === 'sanitizer') return Boolean(state.sanInput.trim());
+          return false;
+        }
+
+        // Direct download with client-side binary metadata stripping
+        async function downloadCleanMedia(item) {
+          state.dlStatus[item.id] = { state: 'busy', msg: 'Preparing clean download…' };
+          renderMain();
+          try {
+            let url = item.downloadUrl;
+            let fmt = item.format || (item.kind === 'image' ? 'jpg' : 'mp3');
+            if (item.needsResolve && item.resolveId) {
+              const r = state.resolved[item.id] || await resolveIaAudio(item.resolveId);
+              state.resolved[item.id] = r;
+              url = r.downloadUrl; fmt = r.format;
+            }
+            const safeUrl = safeHref(url);
+            if (!safeUrl) throw new Error('Invalid download URL.');
+
+            const filename = safeSlug(item.title, fmt);
+            try {
+              const res = await fetch(safeUrl, { referrerPolicy: 'no-referrer' });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const raw = new Uint8Array(await res.arrayBuffer());
+              const strip = stripMetadata(raw, res.headers.get('content-type') || '', filename);
+              const mime = FORMAT_MIME[strip.format] || res.headers.get('content-type') || 'application/octet-stream';
+              downloadBlob(new Blob([strip.bytes], { type: mime }), filename);
+              const msg = strip.stripped
+                ? 'Stripped ' + strip.removedTags.slice(0, 3).join(', ') + ' (' + formatBytes(strip.bytesRemoved) + ')'
+                : 'No embedded metadata found';
+              state.dlStatus[item.id] = { state: 'ok', msg };
+              toast('Downloaded ' + filename + ' · ' + msg, 'ok');
+            } catch {
+              // If the remote host blocks browser CORS binary reads (e.g. NASA/Cleveland),
+              // still give direct one-click download and let user know they can drop it in Metadata tab!
+              const a = el('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer', download: filename });
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              state.dlStatus[item.id] = {
+                state: 'warn',
+                msg: 'Direct link opened (host blocks in-browser metadata strip — drop the file in Metadata tab to strip offline).'
+              };
+              toast('Opened direct file. Drop in Metadata tab to strip offline.', 'warn');
+            }
+          } catch (e) {
+            state.dlStatus[item.id] = { state: 'err', msg: e.message || 'Download failed.' };
+            toast('Download failed: ' + (e.message || 'error'), 'err');
+          }
+          renderMain();
+        }
+
+        // ------------------------------------------------------------------
+        // Views
+        // ------------------------------------------------------------------
+        function renderSearchView(main) {
+          const form = el('form', {
+            className: 'row',
+            onSubmit: async (e) => {
+              e.preventDefault();
+              const q = state.webQuery.trim();
+              if (!q) return;
+              state.webLoading = true; renderMain();
+              const lists = [], errs = [];
+              await Promise.all(state.webSelected.map(async (id) => {
+                const p = WEB_PROVIDERS.find((x) => x.id === id);
+                if (!p) return;
+                try { lists.push(await p.run(q, 8)); }
+                catch (err) { errs.push(p.label + ': ' + err.message); }
+              }));
+              state.webResult = { query: q, providers: state.webSelected.slice(), merged: rrfMerge(lists), errors: errs };
+              state.webLoading = false;
+              renderChrome(); renderMain();
+            }
+          }, [
+            el('input', {
+              className: 'input grow',
+              type: 'text',
+              value: state.webQuery,
+              placeholder: 'Search Wikipedia, Mwmbl, DuckDuckGo, GitHub, OpenAlex, npm…',
+              onInput: (e) => { state.webQuery = e.target.value; }
+            }),
+            el('button', { type: 'submit', className: 'btn btn-primary btn-lg', disabled: state.webLoading, text: state.webLoading ? 'Searching…' : 'Search web' }),
+          ]);
+
+          const presetRow = el('div', { className: 'row' }, [
+            el('span', { className: 'muted', text: 'Presets:' }),
+            ...Object.keys(WEB_PRESETS).map((name) => el('button', {
+              type: 'button',
+              className: 'toggle',
+              text: name === 'all' ? 'All CORS-free (' + WEB_PROVIDERS.length + ')' : name[0].toUpperCase() + name.slice(1),
+              onClick: () => { state.webSelected = WEB_PRESETS[name].slice(); renderMain(); }
+            }))
+          ]);
+
+          const provRow = el('div', { className: 'row divider-top' }, WEB_PROVIDERS.map((p) => el('button', {
+            type: 'button',
+            className: 'toggle' + (state.webSelected.includes(p.id) ? ' active' : ''),
+            text: p.label,
+            onClick: () => {
+              if (state.webSelected.includes(p.id)) {
+                if (state.webSelected.length > 1) state.webSelected = state.webSelected.filter((x) => x !== p.id);
+              } else state.webSelected.push(p.id);
+              renderMain();
+            }
+          })));
+
+          main.appendChild(el('section', { className: 'card stack' }, [
+            form, presetRow, provRow,
+            el('p', { className: 'muted', text: '12 zero-key providers run directly in your browser via CORS with Reciprocal Rank Fusion and tracking-parameter stripping. (MDN & arXiv require the Node server.)' })
+          ]));
+
+          if (state.webLoading) {
+            main.appendChild(el('section', { className: 'card empty' }, [el('p', { text: 'Querying ' + state.webSelected.length + ' free sources in parallel…' })]));
+            return;
+          }
+          if (!state.webResult) {
+            main.appendChild(el('section', { className: 'card empty' }, [
+              el('h3', { text: 'Ready to search' }),
+              el('p', { text: 'Enter a topic above or pick a preset to fuse results from up to 12 free, zero-API-key web, developer, academic, and reference sources.' })
+            ]));
+            return;
+          }
+
+          const res = state.webResult;
+          main.appendChild(el('div', { className: 'row-between' }, [
+            el('div', { className: 'meta tabular' }, [
+              el('strong', { text: res.merged.length + ' fused results', style: 'color:var(--text);' }),
+              el('span', { text: '·' }),
+              el('span', { text: res.providers.length + ' sources' }),
+            ]),
+            el('div', { className: 'row' }, [
+              el('button', { type:'button', className:'btn', text:'Export MD', onClick: () => {
+                const md = '# ' + res.query + '\n\n' + res.merged.map((r, i) => (i+1) + '. [' + r.title + '](' + r.url + ')\n   - ' + r.providers.join(', ') + (r.snippet ? '\n   - ' + r.snippet : '')).join('\n');
+                downloadBlob(new Blob([md], { type:'text/markdown' }), safeSlug(res.query, 'md'));
+              }}),
+              el('button', { type:'button', className:'btn', text:'Export JSON', onClick: () => {
+                downloadBlob(new Blob([JSON.stringify(res, null, 2)], { type:'application/json' }), safeSlug(res.query, 'json'));
+              }}),
+            ])
+          ]));
+
+          if (res.errors.length) {
+            main.appendChild(el('div', { className: 'notice', text: res.errors.join(' · ') }));
+          }
+
+          if (!res.merged.length) {
+            main.appendChild(el('section', { className: 'card empty' }, [el('h3', { text: 'No results found' }), el('p', { text: 'Try a broader keyword or enable more sources.' })]));
+            return;
+          }
+
+          main.appendChild(el('section', { className: 'card-list' }, res.merged.map((r) => el('article', { className: 'list-row' }, [
+            el('div', { className: 'grow stack-sm' }, [
+              el('h3', { className: 'result-title' }, [
+                safeHref(r.url)
+                  ? el('a', { href: safeHref(r.url), target: '_blank', rel: 'noopener noreferrer', text: r.title })
+                  : el('span', { text: r.title })
+              ]),
+              r.snippet ? el('p', { className: 'result-snippet', text: r.snippet }) : null,
+              el('div', { className: 'meta tabular' }, [
+                el('span', { text: r.providers.join(', ') }),
+                el('span', { text: '·' }),
+                el('span', { className: 'mono', text: 'RRF ' + r.rrf.toFixed(4) }),
+                r.stripped ? el('span', { text: '· ' + r.stripped + ' tracker(s) stripped' }) : null,
+              ])
+            ])
+          ]))));
+        }
+
+        function renderMediaView(main, kind) {
+          const allSources = kind === 'image'
+            ? [['wikimedia','Wikimedia Commons'], ['cleveland','Cleveland Museum'], ['nasa','NASA Library'], ['openverse','Openverse']]
+            : [['internet-archive','Internet Archive'], ['wikimedia','Wikimedia Commons'], ['openverse','Openverse']];
+          const suggestions = kind === 'image' ? ['Landscape', 'Deep space', 'Botanical', 'Architecture'] : ['Piano', 'Ambient', 'Classical', 'Guitar'];
+
+          const runSearch = async (qOverride) => {
+            const q = (qOverride !== undefined ? qOverride : state.mediaQuery[kind]).trim();
+            if (!q) return;
+            state.mediaQuery[kind] = q;
+            state.mediaLoading[kind] = true;
+            renderMain();
+            const res = await searchMediaApi(kind, q, state.mediaLic[kind], state.mediaSelected[kind]);
+            state.mediaResult[kind] = { query: q, licenseFilter: state.mediaLic[kind], ...res };
+            state.mediaLoading[kind] = false;
+            renderChrome(); renderMain();
+          };
+
+          main.appendChild(el('section', { className: 'card stack' }, [
+            el('form', { className: 'row', onSubmit: (e) => { e.preventDefault(); runSearch(); } }, [
+              el('input', {
+                className: 'input grow', type: 'text', value: state.mediaQuery[kind],
+                placeholder: kind === 'image' ? 'Search public domain & CC photos, museum art, NASA imagery…' : 'Search free non-AI music, piano, ambient, classical…',
+                onInput: (e) => { state.mediaQuery[kind] = e.target.value; }
+              }),
+              el('button', { type: 'submit', className: 'btn btn-primary btn-lg', disabled: state.mediaLoading[kind], text: state.mediaLoading[kind] ? 'Searching…' : 'Search ' + (kind === 'image' ? 'images' : 'music') })
+            ]),
+            el('div', { className: 'row-between' }, [
+              el('div', { className: 'seg', role: 'group' }, [
+                ['free-commercial', 'PD / CC0 / CC-BY'],
+                ['cc0-pd', 'CC0 & Public Domain'],
+                ['all-cc', 'All Creative Commons'],
+              ].map(([id, lbl]) => el('button', {
+                type: 'button',
+                className: state.mediaLic[kind] === id ? 'active' : '',
+                text: lbl,
+                onClick: () => { state.mediaLic[kind] = id; if (state.mediaResult[kind]) runSearch(); else renderMain(); }
+              }))),
+              el('div', { className: 'meta' }, [
+                el('span', { text: 'Try:' }),
+                ...suggestions.map((s) => el('button', {
+                  type: 'button',
+                  style: 'background:transparent;border:0;padding:0;color:var(--text-secondary);cursor:pointer;text-decoration:underline;',
+                  text: s,
+                  onClick: () => runSearch(s)
+                }))
+              ])
+            ]),
+            el('div', { className: 'row divider-top' }, [
+              el('span', { className: 'muted', text: 'Sources:' }),
+              ...allSources.map(([id, lbl]) => el('button', {
+                type: 'button',
+                className: 'toggle' + (state.mediaSelected[kind].includes(id) ? ' active' : ''),
+                text: lbl,
+                onClick: () => {
+                  const arr = state.mediaSelected[kind];
+                  if (arr.includes(id)) { if (arr.length > 1) state.mediaSelected[kind] = arr.filter((x) => x !== id); }
+                  else arr.push(id);
+                  renderMain();
+                }
+              }))
+            ]),
+            el('p', { className: 'muted', text: 'Non-AI filter active · Direct downloads strip metadata locally in your browser when the host permits CORS. If a host restricts browser binary reads, drop the downloaded file in the Metadata tab to strip offline.' })
+          ]));
+
+          if (state.mediaLoading[kind]) {
+            main.appendChild(el('section', { className: 'card empty' }, [el('p', { text: 'Searching free non-AI catalogs…' })]));
+            return;
+          }
+          const res = state.mediaResult[kind];
+          if (!res) {
+            main.appendChild(el('section', { className: 'card empty' }, [
+              el('h3', { text: kind === 'image' ? 'Search license-free images' : 'Search license-free music' }),
+              el('p', { text: kind === 'image'
+                ? 'Pull real photography, paintings, and space imagery from Wikimedia Commons, Cleveland Museum (CC0), NASA, and Openverse.'
+                : 'Stream and download free non-AI audio directly from Internet Archive, Wikimedia Commons, and Openverse.' })
+            ]));
+            return;
+          }
+
+          main.appendChild(el('div', { className: 'meta tabular' }, [
+            el('strong', { text: res.items.length + (kind === 'image' ? ' images' : ' tracks'), style: 'color:var(--text);' }),
+            res.aiFiltered ? el('span', { text: '· ' + res.aiFiltered + ' AI-tagged excluded' }) : null,
+            res.licFiltered ? el('span', { text: '· ' + res.licFiltered + ' outside license filter' }) : null,
+          ]));
+
+          if (res.errors.length) {
+            main.appendChild(el('div', { className: 'notice', text: res.errors.join(' · ') }));
+          }
+
+          if (!res.items.length) {
+            main.appendChild(el('section', { className: 'card empty' }, [el('h3', { text: 'No matching items' }), el('p', { text: 'Try a broader keyword or switch the license filter.' })]));
+            return;
+          }
+
+          if (kind === 'image') {
+            main.appendChild(el('section', { className: 'gallery' }, res.items.map((item) => {
+              const dl = state.dlStatus[item.id];
+              const imgNode = el('img', { src: item.previewUrl || item.downloadUrl, alt: item.title, loading: 'lazy', referrerpolicy: 'no-referrer' });
+              const thumb = el('button', { type: 'button', className: 'thumb-btn', onClick: () => openLightbox(item) }, [imgNode]);
+              imgNode.addEventListener('error', () => { thumb.textContent = item.title; });
+              return el('article', { className: 'media-card' }, [
+                thumb,
+                el('div', { className: 'media-body' }, [
+                  el('h3', { className: 'media-title', title: item.title, text: item.title }),
+                  el('div', { className: 'meta tabular' }, [
+                    el('span', { text: item.creator }), el('span', { text: '·' }), el('span', { text: item.provider })
+                  ]),
+                  el('div', { className: 'meta tabular' }, [
+                    el('span', { text: item.license }),
+                    item.width && item.height ? el('span', { text: '· ' + item.width + '×' + item.height }) : null,
+                    item.format ? el('span', { text: '· ' + item.format.toUpperCase() }) : null,
+                  ]),
+                  dl ? el('p', { className: 'muted tabular ' + (dl.state === 'ok' ? 'ok-text' : dl.state === 'err' ? 'err-text' : ''), text: dl.msg }) : null,
+                  el('div', { className: 'media-actions' }, [
+                    el('button', { type: 'button', className: 'btn btn-primary grow', disabled: dl?.state === 'busy', text: dl?.state === 'busy' ? 'Stripping…' : dl?.state === 'ok' ? 'Downloaded clean' : 'Download clean', onClick: () => downloadCleanMedia(item) }),
+                    safeHref(item.sourcePageUrl) ? el('a', { href: safeHref(item.sourcePageUrl), target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-icon', title: 'Source page', text: '↗' }) : null,
+                  ])
+                ])
+              ]);
+            })));
+          } else {
+            main.appendChild(el('section', { className: 'card-list' }, res.items.map((item) => {
+              const dl = state.dlStatus[item.id];
+              const isCur = state.track?.item.id === item.id;
+              return el('article', { className: 'list-row', style: 'align-items:center;' }, [
+                el('div', { className: 'row grow', style: 'flex-wrap:nowrap;min-width:0;' }, [
+                  el('button', {
+                    type: 'button',
+                    className: 'btn btn-icon' + (isCur ? ' btn-primary' : ''),
+                    style: 'min-width:40px;min-height:40px;',
+                    text: isCur && state.playing ? '❚❚' : '▶',
+                    'data-play-id': item.id,
+                    ariaLabel: (isCur && state.playing ? 'Pause ' : 'Play ') + item.title,
+                    onClick: async () => {
+                      if (isCur && audioEl) {
+                        if (state.playing) audioEl.pause(); else audioEl.play().catch(() => {});
+                        return;
+                      }
+                      try {
+                        let url = item.downloadUrl;
+                        if (item.needsResolve && item.resolveId) {
+                          const r = state.resolved[item.id] || await resolveIaAudio(item.resolveId);
+                          state.resolved[item.id] = r;
+                          url = r.downloadUrl;
+                        }
+                        state.track = { item, url };
+                        state.playing = true;
+                        renderMain();
+                      } catch (e) {
+                        toast(e.message || 'Could not load audio.', 'err');
+                      }
+                    }
+                  }),
+                  el('div', { className: 'grow stack-sm', style: 'gap:3px;' }, [
+                    el('h3', { className: 'media-title', text: item.title }),
+                    el('div', { className: 'meta tabular' }, [
+                      el('span', { text: item.creator }), el('span', { text: '·' }),
+                      el('span', { text: item.provider }), el('span', { text: '·' }),
+                      el('span', { text: item.license }), el('span', { text: '·' }),
+                      el('span', { text: (state.resolved[item.id]?.format || item.format || 'mp3').toUpperCase() }),
+                      (state.resolved[item.id]?.duration || item.duration) ? el('span', { text: '· ' + formatDuration(state.resolved[item.id]?.duration || item.duration) }) : null,
+                      (state.resolved[item.id]?.size || item.size) ? el('span', { text: '· ' + formatBytes(state.resolved[item.id]?.size || item.size) }) : null,
+                    ]),
+                    dl ? el('p', { className: 'muted tabular ' + (dl.state === 'ok' ? 'ok-text' : dl.state === 'err' ? 'err-text' : ''), text: dl.msg }) : null,
+                  ])
+                ]),
+                el('div', { className: 'row', style: 'flex-wrap:nowrap;' }, [
+                  el('button', { type: 'button', className: 'btn btn-primary', disabled: dl?.state === 'busy', text: dl?.state === 'busy' ? 'Stripping…' : dl?.state === 'ok' ? 'Downloaded clean' : 'Download clean', onClick: () => downloadCleanMedia(item) }),
+                  safeHref(item.sourcePageUrl) ? el('a', { href: safeHref(item.sourcePageUrl), target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-icon', title: 'Source page', text: '↗' }) : null,
+                ])
+              ]);
+            })));
+
+            if (state.track) {
+              const cur = state.track;
+              const timeL = el('span', { className: 'mono muted tabular', text: '0:00' });
+              const timeR = el('span', { className: 'mono muted tabular', text: formatDuration(state.resolved[cur.item.id]?.duration || cur.item.duration) });
+              const scrub = el('input', { type: 'range', min: '0', max: '100', value: '0', ariaLabel: 'Seek audio' });
+              const barPlayBtn = el('button', { type: 'button', className: 'btn btn-primary btn-icon', ariaLabel: state.playing ? 'Pause' : 'Play', text: state.playing ? '❚❚' : '▶', onClick: () => { if (a.paused) a.play().catch(() => {}); else a.pause(); } });
+              const a = el('audio', { src: cur.url, preload: 'metadata' });
+              audioEl = a;
+              const syncPlayIcons = () => {
+                barPlayBtn.textContent = state.playing ? '❚❚' : '▶';
+                barPlayBtn.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+                document.querySelectorAll('[data-play-id]').forEach((btn) => {
+                  const id = btn.getAttribute('data-play-id');
+                  btn.textContent = id === cur.item.id && state.playing ? '❚❚' : '▶';
+                });
+              };
+              a.addEventListener('play', () => { state.playing = true; syncPlayIcons(); });
+              a.addEventListener('pause', () => { state.playing = false; syncPlayIcons(); });
+              a.addEventListener('ended', () => { state.playing = false; syncPlayIcons(); });
+              a.addEventListener('loadedmetadata', () => {
+                if (Number.isFinite(a.duration)) { scrub.max = String(a.duration); timeR.textContent = formatDuration(a.duration); }
+              });
+              a.addEventListener('timeupdate', () => {
+                scrub.value = String(a.currentTime);
+                timeL.textContent = formatDuration(a.currentTime);
+              });
+              scrub.addEventListener('input', () => { a.currentTime = Number(scrub.value); });
+              if (state.playing) setTimeout(() => a.play().catch(() => { state.playing = false; syncPlayIcons(); }), 20);
+
+              main.appendChild(el('section', { className: 'player-bar' }, [
+                a,
+                barPlayBtn,
+                el('div', { className: 'player-info' }, [
+                  el('strong', { text: cur.item.title }),
+                  el('span', { text: cur.item.creator }),
+                ]),
+                el('div', { className: 'player-scrub' }, [timeL, scrub, timeR]),
+                el('button', { type: 'button', className: 'btn', text: 'Clean file', onClick: () => downloadCleanMedia(cur.item) }),
+                el('button', { type: 'button', className: 'btn btn-icon', ariaLabel: 'Close player', text: '×', onClick: () => { a.pause(); state.track = null; state.playing = false; audioEl = null; renderMain(); } }),
+              ]));
+            }
+          }
+        }
+
+        function openLightbox(item) {
+          const root = document.getElementById('modalRoot');
+          root.textContent = '';
+          const close = () => { root.textContent = ''; };
+          const backdrop = el('div', { className: 'modal-backdrop', onClick: close }, [
+            el('div', { className: 'modal', onClick: (e) => e.stopPropagation() }, [
+              el('div', { className: 'modal-head' }, [
+                el('div', { className: 'stack-sm', style: 'gap:2px;min-width:0;' }, [
+                  el('strong', { text: item.title, style: 'font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' }),
+                  el('span', { className: 'muted tabular', text: item.creator + ' · ' + item.license + (item.width && item.height ? ' · ' + item.width + '×' + item.height : '') })
+                ]),
+                el('button', { type: 'button', className: 'btn btn-icon', text: '×', onClick: close })
+              ]),
+              el('div', { className: 'modal-media' }, [
+                el('img', { src: item.downloadUrl || item.previewUrl, alt: item.title, referrerpolicy: 'no-referrer' })
+              ]),
+              el('div', { className: 'modal-foot' }, [
+                el('p', { className: 'muted grow', text: item.description || ('Source: ' + item.provider) }),
+                el('div', { className: 'row' }, [
+                  safeHref(item.sourcePageUrl) ? el('a', { href: safeHref(item.sourcePageUrl), target: '_blank', rel: 'noopener noreferrer', className: 'btn', text: 'Source ↗' }) : null,
+                  el('button', { type: 'button', className: 'btn btn-primary', text: 'Download clean file', onClick: () => downloadCleanMedia(item) })
+                ])
+              ])
+            ])
+          ]);
+          root.appendChild(backdrop);
+        }
+
+        function renderStripperView(main) {
+          const handleFile = async (file) => {
+            if (!file) return;
+            const buf = new Uint8Array(await file.arrayBuffer());
+            const res = stripMetadata(buf, file.type, file.name);
+            const ext = res.format !== 'unknown' ? (res.format === 'jpeg' ? 'jpg' : res.format) : (file.name.split('.').pop() || 'bin');
+            const cleanName = safeSlug(file.name.replace(/\.[^.]+$/, '') + '-clean', ext);
+            const blob = new Blob([res.bytes], { type: FORMAT_MIME[res.format] || file.type || 'application/octet-stream' });
+            state.localStrip = { origName: file.name, cleanName, blob, ...res };
+            renderMain();
+          };
+
+          const input = el('input', { type: 'file', className: 'hidden', accept: 'image/jpeg,image/png,image/webp,image/gif,audio/mpeg,audio/flac,audio/ogg,audio/wav,.jpg,.jpeg,.png,.webp,.gif,.mp3,.flac,.ogg,.wav', onChange: (e) => handleFile(e.target.files?.[0]) });
+          const dz = el('div', {
+            className: 'dropzone',
+            onClick: () => input.click(),
+            onDragover: (e) => { e.preventDefault(); dz.classList.add('drag'); },
+            onDragleave: () => dz.classList.remove('drag'),
+            onDrop: (e) => { e.preventDefault(); dz.classList.remove('drag'); handleFile(e.dataTransfer.files?.[0]); },
+          }, [
+            input,
+            el('h3', { text: 'Drop an image or audio file to strip metadata offline' }),
+            el('p', { text: 'Supports JPEG, PNG, WebP, GIF, MP3, FLAC, OGG/Opus, and WAV. Zero upload — processed purely in browser memory.' })
+          ]);
+
+          main.appendChild(el('section', { className: 'card stack' }, [
+            dz,
+            el('p', { className: 'muted', text: 'Removes EXIF, GPS, XMP, IPTC, ICC, comments, C2PA, ID3v1/v2, APEv2, Lyrics3, Vorbis/Opus tags, embedded cover art, and WAV INFO chunks losslessly without re-encoding.' })
+          ]));
+
+          if (state.localStrip) {
+            const s = state.localStrip;
+            main.appendChild(el('section', { className: 'card stack' }, [
+              el('div', { className: 'row-between' }, [
+                el('div', { className: 'stack-sm', style: 'gap:4px;' }, [
+                  el('strong', { text: s.origName, style: 'font-size:15px;' }),
+                  el('div', { className: 'meta tabular' }, [
+                    el('span', { text: 'Format: ' + s.format.toUpperCase() }), el('span', { text: '·' }),
+                    el('span', { text: 'Before: ' + formatBytes(s.originalBytes) }), el('span', { text: '·' }),
+                    el('span', { text: 'After: ' + formatBytes(s.cleanBytes) }), el('span', { text: '·' }),
+                    el('span', { className: s.stripped ? 'ok-text' : '', text: s.stripped ? ('Removed ' + formatBytes(s.bytesRemoved) + ' (' + s.removedTags.join(', ') + ')') : 'No removable metadata found' })
+                  ])
+                ]),
+                el('button', { type: 'button', className: 'btn btn-primary btn-lg', text: 'Download ' + s.cleanName, onClick: () => { downloadBlob(s.blob, s.cleanName); toast('Downloaded clean copy.', 'ok'); } })
+              ])
+            ]));
+          }
+        }
+
+        function renderSanitizerView(main) {
+          const urlCountEl = el('span', { className: 'muted tabular' });
+          const urlOutRow = el('div', { className: 'row-between' });
+          const updateUrlUi = () => {
+            const trimmed = state.sanUrl.trim();
+            urlOutRow.textContent = '';
+            if (!trimmed) {
+              urlCountEl.textContent = '';
+              urlOutRow.classList.add('hidden');
+              return;
+            }
+            const urlRes = cleanUrl(trimmed);
+            urlCountEl.textContent = urlRes.removed.length + ' tracker(s) stripped';
+            urlOutRow.classList.remove('hidden');
+            urlOutRow.appendChild(el('span', { className: 'mono muted grow', style: 'overflow-wrap:anywhere;', text: urlRes.cleaned }));
+            urlOutRow.appendChild(el('button', { type: 'button', className: 'btn', text: 'Copy clean URL', onClick: () => { navigator.clipboard?.writeText(urlRes.cleaned); toast('Copied clean URL.', 'ok'); } }));
+          };
+          updateUrlUi();
+
+          main.appendChild(el('section', { className: 'card stack' }, [
+            el('div', { className: 'row-between' }, [
+              el('strong', { text: 'URL Tracker Cleaner', style: 'font-size:14px;' }),
+              urlCountEl
+            ]),
+            el('input', {
+              className: 'input mono', type: 'url', value: state.sanUrl,
+              placeholder: 'https://example.com/article?utm_source=newsletter&fbclid=123',
+              onInput: (e) => { state.sanUrl = e.target.value; updateUrlUi(); }
+            }),
+            urlOutRow
+          ]));
+
+          const outArea = el('textarea', { className: 'textarea', readonly: true, placeholder: 'Sanitized output appears here…' });
+          const injSpan = el('span');
+          const invSpan = el('span');
+          const scrSpan = el('span');
+          const comSpan = el('span');
+          const copyBtn = el('button', { type: 'button', className: 'btn btn-primary', text: 'Copy clean text', onClick: () => {
+            const cur = sanitizeText(state.sanInput, state.sanMode);
+            if (!cur.cleaned) return;
+            navigator.clipboard?.writeText(cur.cleaned);
+            toast('Copied sanitized text.', 'ok');
+          }});
+          const updateSanUi = () => {
+            const rep = sanitizeText(state.sanInput, state.sanMode);
+            outArea.value = rep.blocked ? '[BLOCKED: prompt-injection pattern detected]' : rep.cleaned;
+            injSpan.textContent = rep.injections + ' injection(s)';
+            invSpan.textContent = rep.invisible + ' invisible char(s)';
+            scrSpan.textContent = rep.scripts + ' script(s)';
+            comSpan.textContent = rep.comments + ' comment(s)';
+            copyBtn.disabled = !state.sanInput.trim() || rep.blocked;
+          };
+          updateSanUi();
+
+          main.appendChild(el('section', { className: 'card stack' }, [
+            el('div', { className: 'row-between' }, [
+              el('strong', { text: 'Text & Prompt-Injection Sanitizer', style: 'font-size:14px;' }),
+              el('div', { className: 'seg' }, ['redact', 'block', 'off'].map((m) => el('button', {
+                type: 'button', className: state.sanMode === m ? 'active' : '',
+                text: m[0].toUpperCase() + m.slice(1),
+                onClick: () => { state.sanMode = m; renderMain(); }
+              })))
+            ]),
+            el('div', { className: 'split-2' }, [
+              el('textarea', { className: 'textarea', value: state.sanInput, placeholder: 'Paste untrusted text, Markdown, or HTML to inspect and sanitize…', onInput: (e) => { state.sanInput = e.target.value; updateSanUi(); renderChrome(); } }),
+              outArea
+            ]),
+            el('div', { className: 'row-between' }, [
+              el('div', { className: 'meta tabular' }, [
+                injSpan, el('span', { text: '·' }),
+                invSpan, el('span', { text: '·' }),
+                scrSpan, el('span', { text: '·' }),
+                comSpan,
+              ]),
+              copyBtn
+            ])
+          ]));
+        }
+
+        function renderArchiveView(main) {
+          const list = state.archive.filter((e) => state.archiveFilter === 'all' || e.kind === state.archiveFilter);
+          main.appendChild(el('section', { className: 'card row-between' }, [
+            el('div', { className: 'seg' }, [
+              ['all', 'All (' + state.archive.length + ')'], ['search', 'Searches'], ['media', 'Media'], ['sanitize', 'Notes']
+            ].map(([id, lbl]) => el('button', { type: 'button', className: state.archiveFilter === id ? 'active' : '', text: lbl, onClick: () => { state.archiveFilter = id; renderMain(); } }))),
+            el('div', { className: 'row' }, [
+              el('button', { type: 'button', className: 'btn', disabled: !state.archive.length, text: 'Export JSON', onClick: () => downloadBlob(new Blob([JSON.stringify(state.archive, null, 2)], { type:'application/json' }), 'safelens-archive.json') }),
+              el('button', { type: 'button', className: 'btn btn-danger', disabled: !state.archive.length, text: 'Clear all', onClick: () => {
+                const root = document.getElementById('modalRoot');
+                root.textContent = '';
+                const close = () => { root.textContent = ''; };
+                root.appendChild(el('div', { className: 'modal-backdrop', onClick: close }, [
+                  el('div', { className: 'modal', style: 'max-width:420px;', onClick: (e) => e.stopPropagation() }, [
+                    el('div', { className: 'modal-head' }, [el('strong', { text: 'Clear local archive?' }), el('button', { type: 'button', className: 'btn btn-icon', text: '×', onClick: close })]),
+                    el('div', { style: 'padding:18px 20px;font-size:14px;color:var(--text-secondary);', text: 'This removes all ' + state.archive.length + ' saved item(s) from browser storage.' }),
+                    el('div', { className: 'modal-foot', style: 'justify-content:flex-end;' }, [
+                      el('button', { type: 'button', className: 'btn', text: 'Cancel', onClick: close }),
+                      el('button', { type: 'button', className: 'btn btn-danger', text: 'Clear all', onClick: () => { state.archive = []; storeSet('archive', []); close(); render(); toast('Archive cleared.'); } })
+                    ])
+                  ])
+                ]));
+              }})
+            ])
+          ]));
+
+          if (!list.length) {
+            main.appendChild(el('section', { className: 'card empty' }, [el('h3', { text: 'No saved items' }), el('p', { text: 'Use Save to Archive (or Ctrl+S) to store searches, media runs, or sanitized notes locally.' })]));
+            return;
+          }
+
+          main.appendChild(el('section', { className: 'card-list' }, list.map((e) => el('article', { className: 'list-row' }, [
+            el('div', { className: 'grow stack-sm', style: 'gap:3px;' }, [
+              el('div', { className: 'meta tabular' }, [el('span', { text: e.kind }), el('span', { text: '·' }), el('span', { text: new Date(e.savedAt).toLocaleString() })]),
+              el('h3', { className: 'media-title', text: e.title }),
+              el('p', { className: 'muted mono', text: e.subtitle })
+            ]),
+            el('div', { className: 'row' }, [
+              el('button', { type: 'button', className: 'btn', text: 'Open', onClick: () => {
+                if (e.kind === 'search') { state.webResult = e.data; state.webQuery = e.data.query; setView('search'); }
+                else if (e.kind === 'media') { state.mediaResult[e.data.kind] = e.data; state.mediaQuery[e.data.kind] = e.data.query; setView(e.data.kind === 'image' ? 'images' : 'music'); }
+                else if (e.kind === 'sanitize') { state.sanInput = e.data.input; state.sanMode = e.data.mode; setView('sanitizer'); }
+              }}),
+              el('button', { type: 'button', className: 'btn btn-danger', text: 'Delete', onClick: () => {
+                state.archive = state.archive.filter((x) => x.id !== e.id); storeSet('archive', state.archive); render();
+              }})
+            ])
+          ]))));
+        }
+
+        // ------------------------------------------------------------------
+        // Render shell
+        // ------------------------------------------------------------------
+        function renderChrome() {
+          const nav = document.getElementById('nav');
+          nav.textContent = '';
+          for (const item of NAV) {
+            nav.appendChild(el('button', {
+              type: 'button',
+              className: 'nav-btn' + (state.view === item.id ? ' active' : ''),
+              ariaCurrent: state.view === item.id ? 'page' : false,
+              onClick: () => setView(item.id),
+            }, [
+              el('span', { style: 'min-width:0;' }, [
+                el('span', { className: 'label', text: item.label }),
+                el('span', { className: 'desc tabular', text: item.id === 'archive' ? state.archive.length + ' saved' : item.desc }),
+              ])
+            ]));
+          }
+          document.getElementById('viewTitle').textContent = TITLES[state.view];
+          document.getElementById('saveArchiveBtn').disabled = !canSave();
+          const pref = document.documentElement.dataset.themePref || 'auto';
+          document.getElementById('themeLabel').textContent = pref[0].toUpperCase() + pref.slice(1);
+        }
+
+        function renderMain() {
+          const main = document.getElementById('main');
+          main.textContent = '';
+          if (state.view === 'search') renderSearchView(main);
+          else if (state.view === 'images') renderMediaView(main, 'image');
+          else if (state.view === 'music') renderMediaView(main, 'music');
+          else if (state.view === 'stripper') renderStripperView(main);
+          else if (state.view === 'sanitizer') renderSanitizerView(main);
+          else if (state.view === 'archive') renderArchiveView(main);
+        }
+
+        function render() { renderChrome(); renderMain(); }
+
+        // Chrome events
+        document.getElementById('openNavBtn').addEventListener('click', () => {
+          document.getElementById('sidebar').classList.add('open');
+          document.getElementById('backdrop').classList.add('open');
+        });
+        document.getElementById('closeNavBtn').addEventListener('click', () => {
+          document.getElementById('sidebar').classList.remove('open');
+          document.getElementById('backdrop').classList.remove('open');
+        });
+        document.getElementById('backdrop').addEventListener('click', () => {
+          document.getElementById('sidebar').classList.remove('open');
+          document.getElementById('backdrop').classList.remove('open');
+        });
+        document.getElementById('saveArchiveBtn').addEventListener('click', saveCurrent);
+        document.getElementById('themeBtn').addEventListener('click', () => {
+          const cur = document.documentElement.dataset.themePref || 'auto';
+          const next = cur === 'light' ? 'dark' : cur === 'dark' ? 'auto' : 'light';
+          storeSet('theme', next);
+          document.documentElement.dataset.themePref = next;
+          const dark = next === 'dark' || (next !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', dark);
+          renderChrome();
+        });
+        if (window.matchMedia) {
+          const mq = window.matchMedia('(prefers-color-scheme: dark)');
+          const onSchemeChange = () => {
+            if ((document.documentElement.dataset.themePref || 'auto') === 'auto') {
+              document.documentElement.classList.toggle('dark', mq.matches);
+            }
+          };
+          if (mq.addEventListener) mq.addEventListener('change', onSchemeChange);
+          else if (mq.addListener) mq.addListener(onSchemeChange);
+        }
+        window.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            if (canSave()) saveCurrent();
+          } else if (e.key === 'Escape') {
+            document.getElementById('modalRoot').textContent = '';
+          }
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>
